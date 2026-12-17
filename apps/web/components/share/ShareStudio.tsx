@@ -299,7 +299,7 @@ export function ShareStudio({
 
   const exportData = () =>
     runExport("data", async () => {
-      downloadText(buildCsv(rows), `${template}-${runId}.csv`, "text/csv");
+      downloadText(buildCsv(rows, manifest), `${template}-${runId}.csv`, "text/csv");
       downloadText(
         buildJson(manifest, rows, content),
         `${template}-${runId}.json`,
@@ -484,6 +484,7 @@ export function ShareStudio({
             <button
               type="button"
               disabled={exportsDisabled}
+              id="export-data"
               aria-busy={busy === "data"}
               title={exportTitle}
               onClick={exportData}

@@ -15,6 +15,7 @@ import { GET as storeHealth } from "../app/api/health/store/route";
 import { NextRequest } from "next/server";
 import { acquireRunAdmission, WorkloadLimitError } from "@model-lab/build-arena-runner";
 import { POST as createRun } from "../app/api/runs/route";
+import { POST as warmup } from "../app/api/models/warmup/route";
 import { GET as providerHealth } from "../app/api/providers/health/route";
 import { startRun as startServiceRun, subscribeRun } from "../lib/server/run-service";
 
@@ -138,6 +139,69 @@ test("API and service reject invalid or saturated workloads before metadata publ
     for (const permit of permits) permit.release();
     if (previous === undefined) delete state[key];
     else state[key] = previous;
+    process.env = before;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("warm-up is opt-in, local, guarded, and rejects unlisted and remote models", async () => {
+  const before = { ...process.env };
+  const root = mkdtempSync(join(tmpdir(), "model-lab-warm-"));
+  const original = globalThis.fetch;
+  const seen: string[] = [];
+  const post = (endpointId = "ollama/local-test", origin = "http://localhost") =>
+    warmup(
+      new Request("http://localhost/api/models/warmup", {
+        method: "POST",
+        headers: { origin, "content-type": "application/json" },
+        body: JSON.stringify({ endpointId }),
+      }),
+    );
+  try {
+    delete process.env.MODEL_LAB_APP_ORIGIN;
+    process.env.MODEL_LAB_DATA_DIR = root;
+    process.env.MODEL_LAB_READ_ONLY = "1";
+    process.env.MODEL_LAB_MOCK_PROVIDERS = "0";
+    process.env.OLLAMA_BASE_URL = "http://127.0.0.1:11434/v1";
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      seen.push(url);
+      assert.equal(init?.redirect, "error");
+      if (url.endsWith("/api/tags"))
+        return Response.json({
+          models: [
+            { name: "local-test:latest" },
+            { name: "external", remote_host: "https://example.invalid" },
+          ],
+        });
+      const body = JSON.parse(String(init?.body));
+      assert.equal(body.model, "local-test:latest");
+      assert.equal(body.options.num_predict, 1);
+      assert.ok(init?.signal);
+      return Response.json({ done: true, eval_count: 1 });
+    };
+    assert.equal((await post()).status, 403);
+    process.env.MODEL_LAB_READ_ONLY = "0";
+    assert.equal((await post(undefined, "https://foreign.invalid")).status, 403);
+    process.env.MODEL_LAB_MOCK_PROVIDERS = "1";
+    assert.equal((await post()).status, 403);
+    process.env.MODEL_LAB_MOCK_PROVIDERS = "0";
+    assert.equal((await post("openai/paid")).status, 400);
+    process.env.OLLAMA_BASE_URL = "https://other.invalid/v1";
+    assert.equal((await post()).status, 400);
+    assert.equal(seen.length, 0);
+    process.env.OLLAMA_BASE_URL = "http://127.0.0.1:11434/v1";
+    assert.equal((await post("ollama/external")).status, 404);
+    assert.equal((await post("ollama/missing")).status, 404);
+    const reply = await post();
+    assert.equal(reply.status, 200);
+    assert.equal((await reply.json()).generatedTokens, 1);
+    assert.deepEqual(
+      seen.filter((u) => !u.endsWith("/api/tags")),
+      ["http://127.0.0.1:11434/api/generate"],
+    );
+  } finally {
+    globalThis.fetch = original;
     process.env = before;
     rmSync(root, { recursive: true, force: true });
   }

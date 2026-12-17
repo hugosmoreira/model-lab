@@ -271,8 +271,9 @@ export function SampleDetail({
                 <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
                   <span style={{ ...mono, fontSize: 13 }}>{row.modelId}</span>
                   <span style={{ fontSize: 11, color: "var(--color-faint)" }}>
-                    {row.providerLabel} · {taskLabel} · sample {s.sampleIndex}/{samplesPerModel} ·{" "}
-                    {s.runId}
+                    {row.providerLabel} ·{" "}
+                    {s.taskId ? `${s.taskId} · repeat ${s.repeatIndex}` : taskLabel} · sample{" "}
+                    {s.sampleIndex}/{samplesPerModel} · {s.runId}
                   </span>
                 </span>
                 <span

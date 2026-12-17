@@ -275,6 +275,9 @@ async function writeBundle(
     promptHash: snapshot.run.promptHash,
     runnerVersion: snapshot.run.runnerVersion,
     date: snapshot.run.startedAt.slice(0, 10),
+    ...(config.mode === "verified" && config.pack.tasks?.length
+      ? { taskCount: config.pack.tasks.length, repeatsPerTask: config.samplesPerModel }
+      : {}),
     samplesPerModel: snapshot.run.samplesPerModel,
     modelCount: snapshot.run.modelCount,
     scorers: replay.actualScorers,

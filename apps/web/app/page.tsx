@@ -20,6 +20,7 @@ export default async function MissionControl() {
   const recorded = runs.filter((run) => run.source === "store");
   const active = recorded.filter((run) => run.status === "running" || run.status === "queued");
   const readOnly = isReadOnly();
+  const demoMode = process.env["MODEL_LAB_MOCK_PROVIDERS"]?.trim() === "1";
   const stats = [
     {
       label: "Recorded runs",
@@ -71,6 +72,15 @@ export default async function MissionControl() {
             </Panel>
           ))}
         </div>
+        {demoMode && !readOnly && (
+          <Callout variant="insight">
+            Mock mode uses synthetic answers and simulated costs. No provider key or model download
+            is needed.{" "}
+            <Link href="/runs/new" style={{ color: "var(--color-amber)" }}>
+              Try a demo run →
+            </Link>
+          </Callout>
+        )}
         {runs.some((run) => run.source === "fixtures") && (
           <Callout variant="insight">
             The seeded demo is an illustrative example. Its scores, costs and findings are excluded
@@ -108,7 +118,9 @@ export default async function MissionControl() {
               hint={
                 readOnly
                   ? "This read-only instance has no published runs."
-                  : "Configure a provider, then create your first benchmark run."
+                  : demoMode
+                    ? "Choose a challenge and demo models to try the full workflow for free."
+                    : "Start Ollama or configure a provider to create your first benchmark run."
               }
             />
           ) : (

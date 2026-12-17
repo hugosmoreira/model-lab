@@ -8,6 +8,7 @@ import { exportBundle } from "./bundle";
 import { endpointPrices } from "./budget";
 import { startRun, type StartRunOptions } from "./run";
 import { FsRunStore, sanitizeSegment } from "./store-fs";
+import { plannedSamplesPerModel, workloadIssues } from "./workload";
 import type {
   BundleResult,
   ModelListing,
@@ -115,12 +116,8 @@ export class BuildArenaAdapter implements RunnerAdapter {
     if (verified) {
       const tasks = cfg.pack.tasks ?? [];
       if (tasks.length === 0) error("pack.tasks", "verified mode requires at least one task");
-      const seenTasks = new Set<string>();
       tasks.forEach((task, i) => {
         const field = `pack.tasks[${i}]`;
-        if (task.id.trim() === "") error(field, "task id must not be empty");
-        else if (seenTasks.has(task.id)) error(field, `duplicate task id "${task.id}"`);
-        seenTasks.add(task.id);
         if (task.prompt.trim() === "") error(field, "task prompt must not be empty");
         if (task.scorer === "json-field") {
           if (task.jsonField === undefined) {
@@ -184,7 +181,7 @@ export class BuildArenaAdapter implements RunnerAdapter {
   estimateRun(cfg: RunnerConfig): RunEstimate {
     const verified = cfg.mode === "verified";
     const tasks = cfg.pack.tasks ?? [];
-    const samplesPerEndpoint = verified ? tasks.length : cfg.samplesPerModel;
+    const samplesPerEndpoint = plannedSamplesPerModel(cfg);
     const totalSamples = cfg.endpoints.length * samplesPerEndpoint;
     // verified: mean task prompt length; arena: the single challenge prompt
     const estTokensInPerSample =
@@ -192,7 +189,7 @@ export class BuildArenaAdapter implements RunnerAdapter {
         ? Math.ceil(tasks.reduce((acc, t) => acc + t.prompt.length, 0) / tasks.length / 4) + 64
         : Math.ceil(cfg.pack.prompt.length / 4) + 64;
     const estOutputTokensPerModel = verified
-      ? tasks.length * EST_OUTPUT_TOKENS_PER_TASK_VERIFIED
+      ? samplesPerEndpoint * EST_OUTPUT_TOKENS_PER_TASK_VERIFIED
       : Math.min(EST_OUTPUT_TOKENS_PER_MODEL, cfg.maxOutputTokens * cfg.samplesPerModel);
     const perEndpoint = cfg.endpoints.map((ep) => {
       const priceIn = ep.priceInPerMtokUsd ?? 0;
@@ -240,4 +237,3 @@ export class BuildArenaAdapter implements RunnerAdapter {
 export function createBuildArenaAdapter(store?: FsRunStore): BuildArenaAdapter {
   return new BuildArenaAdapter(store);
 }
-import { workloadIssues } from "./workload";

@@ -82,6 +82,7 @@ export interface RunnerConfig {
   mode: RunMode;
   pack: PackConfig;
   endpoints: EndpointConfig[];
+  /** In verified mode this is the requested number of repeats of each task. */
   samplesPerModel: number;
   temperature: number;
   maxOutputTokens: number;

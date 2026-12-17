@@ -854,14 +854,13 @@ export default async function ResultsPage({ params }: { params: Promise<{ runId:
 
             {/* Action row — wired in later phases */}
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <button
-                type="button"
-                disabled
-                title="Open Share Studio for CSV and JSON exports"
-                style={secondaryButtonDisabled}
+              <Link
+                href={`/share/${runId}#export-data`}
+                style={secondaryLink}
+                className="hover-border"
               >
                 Export Data (CSV/JSON)
-              </button>
+              </Link>
               <button
                 type="button"
                 disabled

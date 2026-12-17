@@ -64,6 +64,7 @@ import { getStore, type RunStore } from "@model-lab/store";
 import {
   FsRunStore,
   acquireRunAdmission,
+  plannedSamplesPerModel,
   validateRunSelection,
   validateWorkload,
   RUNNER_VERSION,
@@ -474,11 +475,7 @@ function synthesizeRun(cfg: RunnerConfig, startedAt: string): Run {
     status: "running",
     pack: { slug: cfg.pack.slug, version: cfg.pack.version },
     promptHash: promptHash(cfg.pack.prompt),
-    // verified runs: per-model sample count = task count (1 sample per task)
-    samplesPerModel:
-      cfg.mode === "verified"
-        ? (cfg.pack.tasks?.length ?? cfg.samplesPerModel)
-        : cfg.samplesPerModel,
+    samplesPerModel: plannedSamplesPerModel(cfg),
     modelCount: cfg.endpoints.length,
     budgetCeilingUsd: cfg.maxBudgetUsd,
     costSpentUsd: 0,
@@ -499,6 +496,9 @@ function synthesizeConfiguration(cfg: RunnerConfig): RunConfiguration {
     temperature: cfg.temperature,
     maxOutputTokens: cfg.maxOutputTokens,
     seed: cfg.seed,
+    ...(cfg.mode === "verified"
+      ? { objectiveTaskIds: cfg.pack.tasks?.map((task) => task.id) }
+      : {}),
     samplesPerModel: cfg.samplesPerModel,
     concurrency: cfg.concurrency,
     retryPolicy: { generation: "none", transportRetries: cfg.transportRetries },
@@ -784,8 +784,7 @@ export async function startRun(input: StartRunInput): Promise<{ runId: string }>
     mode: input.mode,
     pack,
     endpoints,
-    // verified MVP: 1 sample per task — the runner iterates the task list
-    samplesPerModel: verified ? 1 : input.samplesPerModel,
+    samplesPerModel: input.samplesPerModel,
     temperature: defaultRunConfiguration.temperature,
     maxOutputTokens: resolveMaxOutputTokens(),
     seed: defaultRunConfiguration.seed,
@@ -817,7 +816,7 @@ export async function startRun(input: StartRunInput): Promise<{ runId: string }>
       mode: input.mode,
       packSlug: input.packSlug,
       endpointIds: [...input.endpointIds],
-      samplesPerModel: input.samplesPerModel,
+      samplesPerModel: plannedSamplesPerModel(cfg),
     },
     createdAt,
     status: "running",

@@ -9,6 +9,7 @@
  */
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { LocalReadiness } from "./LocalReadiness";
 import { z } from "zod";
 import type { EndpointAvailability } from "@/lib/server/run-service";
 import type { ModelDefinition, ModelEndpoint, Provider, RunMode } from "@model-lab/schemas";
@@ -103,7 +104,7 @@ interface WizardState {
   mode: RunMode;
   packSlug: string;
   selected: string[]; // endpoint ids
-  /** build-arena samples per model; verified mode runs one sample per task instead */
+  /** Samples per model, or full passes over the task list in verified mode. */
   samplesPerModel: number;
   /** hard per-run spend ceiling sent with the run */
   budgetUsd: number;
@@ -141,7 +142,7 @@ function providerNote(p: Provider, availability: EndpointAvailability[]): string
   const endpoints = availability.filter((endpoint) => endpoint.providerId === p.id);
   if (endpoints.length > 0 && endpoints.every((endpoint) => endpoint.mocked))
     return "mock outputs · no provider request";
-  if (p.isLocal) return "local service · connection not checked";
+  if (p.isLocal) return "installed locally · select to check readiness";
   return endpoints.some((endpoint) => endpoint.keyed)
     ? "key configured · connection not checked"
     : "API key required";
@@ -165,29 +166,34 @@ const CreateRunResponse = z.object({ runId: z.string().min(1) });
  */
 export function NewRunWizard({
   maxOutputTokens,
+  maxResponses,
   judgeEnabled = false,
   endpointAvailability = [],
-  runnablePackSlugs,
+  packTaskCounts,
   models = [],
   catalog,
 }: {
   maxOutputTokens?: number;
+  maxResponses: number;
   judgeEnabled?: boolean;
   endpointAvailability?: EndpointAvailability[];
   /** packs with a definition on disk; catalog-only packs have no matching checks */
-  runnablePackSlugs?: string[];
+  packTaskCounts: Record<string, number>;
   /** the live model catalog, newest first per provider */
   models?: WizardModel[];
   catalog?: WizardCatalogInfo;
 }) {
   const router = useRouter();
+  const runnablePacks = fixtures.benchmarkPacks.flatMap((pack) => {
+    const taskCount = packTaskCounts[pack.slug];
+    return taskCount === undefined ? [] : [{ ...pack, taskCount }];
+  });
   const [launching, setLaunching] = useState(false);
   const [launchError, setLaunchError] = useState<string | null>(null);
   const [state, setState] = useState<WizardState>(() => ({
     step: 1,
     mode: "build-arena",
-    packSlug:
-      fixtures.benchmarkPacks.find((p) => p.kind === "build-arena")?.slug ?? "raycaster-oneshot",
+    packSlug: runnablePacks.find((p) => p.kind === "build-arena")?.slug ?? "",
     selected: [],
     samplesPerModel: 1,
     budgetUsd: fixtures.runConfiguration.maxBudgetUsd,
@@ -213,10 +219,7 @@ export function NewRunWizard({
     }));
 
   const cfg = fixtures.runConfiguration;
-  const pack = fixtures.benchmarkPacks.find((p) => p.slug === state.packSlug);
-  const runnablePacks = fixtures.benchmarkPacks.filter(
-    (p) => runnablePackSlugs === undefined || runnablePackSlugs.includes(p.slug),
-  );
+  const pack = runnablePacks.find((p) => p.slug === state.packSlug);
   const arenaPacks = runnablePacks.filter((p) => p.kind === "build-arena");
   const evalPacks = runnablePacks.filter((p) => p.kind === "eval");
   const isVerified = state.mode === "verified";
@@ -228,33 +231,43 @@ export function NewRunWizard({
   const mockedSelected = selectedEndpoints.filter((endpoint) =>
     endpointAvailability.some((entry) => entry.id === endpoint.id && entry.mocked),
   );
-  /* Verified MVP: 1 sample per task — the runner iterates the pack's tasks. */
-  const samples = isVerified ? 1 : state.samplesPerModel;
+  const samples = state.samplesPerModel;
   const budgetUsd = state.budgetUsd;
-  const callsPerModel = isVerified ? taskCount : samples;
+  const callsPerModel = isVerified ? taskCount * samples : samples;
   const calls = n * callsPerModel;
 
-  /* Cost estimate (documented formula in ./estimate.ts).
-     Verified mode: per-model output = taskCount × ~200 tokens/task. */
+  // Every repeat of every task incurs a new prompt and output.
   const estOut = isVerified
-    ? taskCount * VERIFIED_EST_OUTPUT_TOKENS_PER_TASK
+    ? VERIFIED_EST_OUTPUT_TOKENS_PER_TASK
     : (pack?.estOutputTokensPerModel ?? 0);
-  const cost = totalCostRange(selectedEndpoints, samples, estOut);
-  const tok = tokenRange(n, samples, estOut);
+  const cost = totalCostRange(selectedEndpoints, callsPerModel, estOut);
+  const tok = tokenRange(n, callsPerModel, estOut);
   const costLabel = `${usd(cost.low)}–${usd(cost.high)}`;
+  const simulated = n > 0 && mockedSelected.length === n;
+  const costTitle = simulated ? "Simulated cost" : "Est. cost";
   const budgetPctRaw = (cost.high / budgetUsd) * 100;
   const budgetExceeded = cost.high > budgetUsd;
 
   /* Validation. */
-  const modelCountOk = n >= 2 && n <= 8;
+  const singleLocal =
+    n === 1 && selectedEndpoints[0]?.providerId === "ollama" && catalog?.source === "live";
+  const modelCountOk = (singleLocal || n >= 2) && n <= 8;
+  const overLimit = calls > maxResponses;
+  const limitReason = `This selection needs ${calls} responses. Reduce repeats or models to stay within the ${maxResponses}-response limit.`;
   const modelCountReason =
     n < 2
-      ? `Select at least 2 models — ${n} selected.`
+      ? catalog?.source === "live"
+        ? "Select two models for a comparison or one local model for a test."
+        : "Select at least two models for a comparison."
       : `Select at most 8 models — ${n} selected.`;
-  const canStart = modelCountOk && !budgetExceeded;
-  const startBlockReason = !modelCountOk
-    ? modelCountReason
-    : `Worst-case estimate ${usd(cost.high)} exceeds the ${usd(budgetUsd)} budget ceiling.`;
+  const canStart = !!pack && modelCountOk && !budgetExceeded && !overLimit;
+  const startBlockReason = !pack
+    ? "Select an available pack."
+    : !modelCountOk
+      ? modelCountReason
+      : overLimit
+        ? limitReason
+        : `Worst-case estimate ${usd(cost.high)} exceeds the ${usd(budgetUsd)} budget ceiling.`;
 
   /* Rule-generated warnings. */
   const byModelId = new Map<string, ModelEndpoint[]>();
@@ -327,14 +340,14 @@ export function NewRunWizard({
       v: n > 0 ? selectedEndpoints.map(modelReviewLabel).join(" · ") : "none selected",
     },
     {
-      k: "Expected calls",
+      k: "Planned responses",
       v: isVerified
-        ? `${calls} (${n} models × ${taskCount} tasks)`
+        ? `${calls} (${n} models × ${taskCount} tasks × ${samples} repeats)`
         : `${calls} (${n} models × ${samples} samples)`,
     },
     { k: "Est. tokens", v: n > 0 ? `${kTokens(tok.low)} – ${kTokens(tok.high)}` : "—" },
     {
-      k: "Est. cost",
+      k: costTitle,
       v: `${usd(cost.low)} – ${usd(cost.high)} (ceiling ${usd(budgetUsd)})`,
     },
     { k: "Scorers", v: scorersSummary },
@@ -353,9 +366,9 @@ export function NewRunWizard({
     RUN_TYPES[state.mode].label,
     pack ? `${pack.name} ${pack.version}` : "none selected",
     `${n} selected`,
-    isVerified ? "1 per task" : `n=${samples}`,
-    `${isVerified ? 1 : enabledScorers.length} automatic scorers`,
-    costLabel,
+    isVerified ? `${samples} per task` : `n=${samples}`,
+    isVerified ? "1 objective scorer" : `${enabledScorers.length} automatic scorers`,
+    simulated ? "Simulated cost" : costLabel,
   ];
 
   /* Shared generation settings (step 4) — value chips; samples per model is a choice. */
@@ -379,19 +392,15 @@ export function NewRunWizard({
       val: cfg.seed != null ? String(cfg.seed) : "off",
     },
     {
-      name: "Samples per model",
+      name: isVerified ? "Repeats per task" : "Samples per model",
       sub: isVerified
-        ? "verified mode runs one sample per task"
+        ? `${taskCount} tasks × ${samples} repeats = ${callsPerModel} responses per model`
         : samples === 1
           ? "n=1 is an anecdote — raise it before publishing a claim"
           : `${cfg.retryPolicy.generation === "none" ? "first-shot only" : "with retries"} · mean and min–max across samples`,
       val: String(samples),
-      ...(isVerified
-        ? {}
-        : {
-            options: SAMPLE_OPTIONS,
-            onSelect: (value: number) => set({ samplesPerModel: value }),
-          }),
+      options: SAMPLE_OPTIONS,
+      onSelect: (value: number) => set({ samplesPerModel: value }),
     },
     { name: "Concurrency", sub: "parallel requests", val: String(cfg.concurrency) },
     {
@@ -594,13 +603,12 @@ export function NewRunWizard({
                    verified runs eval packs, every other mode runs arena packs. */
                 const kindFor = modeId === "verified" ? "eval" : "build-arena";
                 const selectMode = () => {
-                  const current = fixtures.benchmarkPacks.find((p) => p.slug === state.packSlug);
-                  if (current?.kind === kindFor) {
+                  if (pack?.kind === kindFor) {
                     set({ mode: modeId });
                     return;
                   }
-                  const fallback = fixtures.benchmarkPacks.find((p) => p.kind === kindFor);
-                  set({ mode: modeId, ...(fallback ? { packSlug: fallback.slug } : {}) });
+                  const fallback = runnablePacks.find((p) => p.kind === kindFor);
+                  set({ mode: modeId, packSlug: fallback?.slug ?? "" });
                 };
                 return (
                   <button
@@ -799,20 +807,23 @@ export function NewRunWizard({
               {!modelCountOk && (
                 <span style={{ ...mono, fontSize: 12, color: "var(--color-red)", fontWeight: 400 }}>
                   {" "}
-                  · select 2–8
+                  · {catalog?.source === "live" ? "select 2–8 or one local" : "select 2–8"}
                 </span>
               )}
             </h2>
             <p style={{ margin: "0 0 6px", fontSize: 13, color: "var(--color-muted)" }}>
-              Select 2–8 models. Provider differences for the same model are recorded separately.
+              Select 2–8 models to compare.{" "}
+              {catalog?.source === "live" && "You can also test one local model on its own."}
             </p>
             <p style={{ ...mono, margin: "0 0 14px", fontSize: 11, color: "var(--color-faint)" }}>
               {catalog?.source === "live"
                 ? `Listed live from your providers at ${catalog.fetchedAt.slice(11, 16)} UTC · prices from OpenRouter's public list`
                 : catalog?.source === "snapshot"
                   ? `Forced mock mode: last saved provider list (${catalog.fetchedAt.slice(0, 10)}) · no provider requests`
-                  : "No provider list yet: add an API key to .env or start Ollama, then reload"}
-              {state.showOlder ? "" : ` · releases from the last 6 months`}
+                  : "Demo models · synthetic answers only · no keys or charges"}
+              {state.showOlder || catalog?.source === "demo"
+                ? ""
+                : " · releases from the last 6 months"}
             </p>
             <div style={{ display: "flex", gap: 8, marginBottom: 14, maxWidth: 760 }}>
               <input
@@ -1021,6 +1032,11 @@ export function NewRunWizard({
                 </div>
               ))}
 
+              {catalog?.source === "live" && (
+                <LocalReadiness
+                  models={selectedEndpoints.filter((ep) => ep.providerId === "ollama")}
+                />
+              )}
               {dupeGroups.length > 0 && (
                 <Callout variant="warning" glyph="⚠">
                   {dupeGroups.map((group) => {
@@ -1302,7 +1318,12 @@ export function NewRunWizard({
               )}
               {!modelCountOk && (
                 <Callout variant="danger" glyph="✕">
-                  {modelCountReason} Start Run is disabled until 2–8 models are selected.
+                  {modelCountReason}
+                </Callout>
+              )}
+              {overLimit && (
+                <Callout variant="danger" glyph="✕">
+                  {limitReason}
                 </Callout>
               )}
               {budgetExceeded && (
@@ -1339,7 +1360,11 @@ export function NewRunWizard({
                     opacity: launching ? 0.7 : 1,
                   }}
                 >
-                  {launching ? "Starting…" : `Start Run — est. ${costLabel}`}
+                  {launching
+                    ? "Starting…"
+                    : simulated
+                      ? "Start Run — demo only"
+                      : `Start Run — est. ${costLabel}`}
                 </button>
               ) : (
                 <button
@@ -1385,7 +1410,9 @@ export function NewRunWizard({
           background: "var(--color-rail)",
         }}
       >
-        <span className="section-label">Cost estimate</span>
+        <span className="section-label">
+          {simulated ? "Demo · no API charge" : "Cost estimate"}
+        </span>
         <div style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: 13 }}>
           <div style={{ display: "flex", justifyContent: "space-between" }}>
             <span style={{ color: "var(--color-muted)" }}>Models</span>
@@ -1393,12 +1420,12 @@ export function NewRunWizard({
           </div>
           <div style={{ display: "flex", justifyContent: "space-between" }}>
             <span style={{ color: "var(--color-muted)" }}>
-              {isVerified ? "Tasks / model" : "Samples / model"}
+              {isVerified ? "Responses / model" : "Samples / model"}
             </span>
-            <span style={mono}>{isVerified ? taskCount : samples}</span>
+            <span style={mono}>{callsPerModel}</span>
           </div>
           <div style={{ display: "flex", justifyContent: "space-between" }}>
-            <span style={{ color: "var(--color-muted)" }}>Expected calls</span>
+            <span style={{ color: "var(--color-muted)" }}>Planned responses</span>
             <span style={mono}>{calls}</span>
           </div>
           <div style={{ display: "flex", justifyContent: "space-between" }}>
@@ -1413,7 +1440,7 @@ export function NewRunWizard({
               paddingTop: 10,
             }}
           >
-            <span style={{ color: "var(--color-muted)" }}>Est. cost</span>
+            <span style={{ color: "var(--color-muted)" }}>{costTitle}</span>
             <span style={{ ...mono, color: "var(--color-amber)", fontWeight: 600 }}>
               {costLabel}
             </span>
@@ -1437,7 +1464,7 @@ export function NewRunWizard({
         )}
         <span style={{ fontSize: 11, color: "var(--color-faint)", lineHeight: 1.5 }}>
           {isVerified
-            ? "Formula: 2k prompt tokens + tasks × ~200 output tokens (±20%) × $/Mtok · local models $0."
+            ? "Each task repeat includes an estimated 2k prompt tokens and 200 output tokens (±20%). Local models have no API charge."
             : "Formula: samples × (2k prompt tokens + pack est. output ±20%) × $/Mtok · local models $0."}
         </span>
         <div

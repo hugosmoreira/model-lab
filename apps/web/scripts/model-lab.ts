@@ -29,7 +29,7 @@ usage
 run options
   --pack <slug>          benchmark pack (see: pnpm cli packs)
   --models <ids>         comma-separated endpoint ids (see: pnpm cli models)
-  --samples <n>          samples per model (default 1; n=1 is an anecdote)
+  --samples <n>          samples per model, or repeats per task in verified mode (default 1)
   --budget <usd>         estimated admission budget (default: workspace setting)
   --mode <mode>          build-arena (default) | verified
   --name <text>          run name (default: the pack name)
@@ -208,7 +208,8 @@ async function main(): Promise<void> {
       fail(err.message, 2);
     throw err;
   }
-  console.log(`run ${runId} started · ${endpointIds.length} models · n=${samples} · mode ${mode}`);
+  const count = mode === "verified" ? `${samples} repeats per task` : `n=${samples}`;
+  console.log(`run ${runId} started · ${endpointIds.length} models · ${count} · mode ${mode}`);
 
   const stream = await runService.subscribeRun(runId);
   if (stream === null) fail(`run ${runId} produced no event stream`, 3);

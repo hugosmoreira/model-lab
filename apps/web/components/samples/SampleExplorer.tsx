@@ -260,7 +260,10 @@ export function SampleExplorer({
                           {r.modelId}
                         </span>
                         <span style={{ fontSize: 11, color: "var(--color-faint)" }}>
-                          {taskLabel} · sample {r.sample.sampleIndex}/{manifest.samplesPerModel}
+                          {r.sample.taskId
+                            ? `${r.sample.taskId} · repeat ${r.sample.repeatIndex}`
+                            : taskLabel}{" "}
+                          · sample {r.sample.sampleIndex}/{manifest.samplesPerModel}
                         </span>
                       </span>
                     </span>

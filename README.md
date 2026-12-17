@@ -138,6 +138,23 @@ MODEL_LAB_STORE=memory         # or sqlite | supabase (see docs/SUPABASE_SETUP.m
 MODEL_LAB_JUDGE_MODEL=claude-sonnet-4-6  # LLM judge (MODEL_LAB_JUDGE=0 disables)
 ```
 
+### Try a verified benchmark
+
+1. Set `MODEL_LAB_MOCK_PROVIDERS=1`, restart the web app and choose **Try a demo run**.
+   Select **Verified Benchmark**, **Structured JSON Mini** and two demo models.
+2. Choose **3** under [Repeats per task](docs/screenshots/verified-repeats.png).
+   Each model answers all five tasks three times. Check the 30 planned responses
+   before starting. Demo answers are synthetic and dollar amounts are simulated.
+3. On Results, choose **Export Data (CSV/JSON)**, then **CSV/JSON** in Share Studio.
+   Compare planned and recorded counts. Download the run bundle to inspect
+   each response in `samples.jsonl` by endpoint, task ID and one-based repeat.
+
+For a live local test, disable forced mock mode, set `MODEL_LAB_JUDGE=0` and
+restart the app with Ollama running. Select one installed local model and choose
+**Warm up** to request a single token before starting. This optional check
+uses local memory and stays out of scores. It requires a loopback Ollama URL.
+Generating one token does not establish that a full response will fit in memory.
+
 ## From the terminal
 
 The same run, without the browser — for scripts and CI:
@@ -154,6 +171,16 @@ provider actually served, exports the bundle, and exits non-zero on a partial ru
 `--mock` uses deterministic providers. To see a CLI run in the UI, configure the
 web process for SQLite too and use the same database and evidence paths. Memory
 stores are process-local and disappear when that process exits.
+
+In verified mode, `--samples` sets repeats **per task**. Earlier builds ran
+one pass regardless of that setting. Review old commands before running paid
+models again. The runner limits the whole run to 80 planned responses and
+reserves budget before each call. Build Arena still counts samples per model.
+
+```bash
+pnpm cli run --mode verified --pack structured-json-mini --mock \
+  --models anthropic/claude-sonnet-4-6,openai/gpt-5-mini --samples 3 --no-judge
+```
 
 ## Architecture
 

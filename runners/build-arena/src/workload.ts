@@ -63,7 +63,19 @@ function rejectIssues(issues: ValidationIssue[]): void {
     );
 }
 
-/** Before endpoint lookup or verified-mode normalization in web and CLI. */
+/** In verified mode the requested count is repeats per task. */
+export function plannedSamplesPerModel(cfg: RunnerConfig): number {
+  return cfg.samplesPerModel * (cfg.mode === "verified" ? (cfg.pack.tasks?.length ?? 0) : 1);
+}
+
+/** Each repeat is one full pass over the recorded task order. */
+export function objectiveIdentity(taskIds: readonly string[], sampleIndex: number) {
+  const taskId = taskIds[(sampleIndex - 1) % taskIds.length];
+  if (!taskId) throw new Error("Missing objective task identity");
+  return { taskId, repeatIndex: Math.ceil(sampleIndex / taskIds.length) };
+}
+
+/** Before endpoint lookup in web and CLI. */
 export function validateRunSelection(input: Selection): void {
   rejectIssues(selectionIssues(input));
 }
@@ -77,11 +89,20 @@ export function workloadIssues(cfg: RunnerConfig): ValidationIssue[] {
     if (!integerWithin(cfg[field], min, max))
       issues.push({ field, message: `must be an integer from ${min} to ${max}` });
   }
-  const samples = cfg.mode === "verified" ? (cfg.pack.tasks?.length ?? 0) : cfg.samplesPerModel;
+  const samples = plannedSamplesPerModel(cfg);
+  if (cfg.mode === "verified") {
+    const seen = new Set<string>();
+    cfg.pack.tasks?.forEach(({ id }, index) => {
+      const field = `pack.tasks[${index}]`;
+      if (!id.trim()) issues.push({ field, message: "task id must not be empty" });
+      else if (seen.has(id)) issues.push({ field, message: `duplicate task id "${id}"` });
+      seen.add(id);
+    });
+  }
   if (!integerWithin(samples * cfg.endpoints.length, 1, WORKLOAD_LIMITS.totalSamples))
     issues.push({
       field: "pack",
-      message: `run must generate 1–${WORKLOAD_LIMITS.totalSamples} samples in total (verified tasks count as samples)`,
+      message: `run must generate 1–${WORKLOAD_LIMITS.totalSamples} samples in total (including every task repeat)`,
     });
   return issues;
 }

@@ -137,7 +137,11 @@ function snapshotPath(): string {
 }
 
 async function getJson(url: string, headers: Record<string, string>): Promise<unknown> {
-  const res = await fetch(url, { headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+  const res = await fetch(url, {
+    headers,
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    redirect: "error",
+  });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
@@ -220,18 +224,27 @@ async function listProvider(providerId: DiscoverableProvider, key: string): Prom
         .replace(/\/+$/, "")
         .replace(/\/v1$/, "");
       const json = (await getJson(`${base}/api/tags`, {})) as any;
-      return (json?.models ?? []).map((m: any): RawModel => ({
-        id: String(m.name).replace(/:latest$/, ""),
-        apiModel: String(m.name),
-        displayName: String(m.name),
-        releasedAt: isoDate(m.modified_at),
-        contextTokens:
-          typeof m.details?.context_length === "number" ? m.details.context_length : null,
-        vision: false,
-        alwaysThinks: false,
-        quantization:
-          typeof m.details?.quantization_level === "string" ? m.details.quantization_level : null,
-      }));
+      // A forwarded cloud model is not a keyless, zero-API-cost local endpoint.
+      return (json?.models ?? [])
+        .filter(
+          (m: any) =>
+            typeof m.name === "string" &&
+            !m.remote_host &&
+            !m.remote_model &&
+            !/(?:-|:)cloud$/i.test(m.name),
+        )
+        .map((m: any): RawModel => ({
+          id: String(m.name).replace(/:latest$/, ""),
+          apiModel: String(m.name),
+          displayName: String(m.name),
+          releasedAt: isoDate(m.modified_at),
+          contextTokens:
+            typeof m.details?.context_length === "number" ? m.details.context_length : null,
+          vision: false,
+          alwaysThinks: false,
+          quantization:
+            typeof m.details?.quantization_level === "string" ? m.details.quantization_level : null,
+        }));
     }
   }
   /* eslint-enable @typescript-eslint/no-explicit-any */
@@ -377,7 +390,8 @@ function toLiveModel(
       hardware: null,
       priceInPerMtokUsd: local ? null : (price?.priceIn ?? null),
       priceOutPerMtokUsd: local ? null : (price?.priceOut ?? null),
-      status: local ? "loaded" : "healthy",
+      // A successful listing proves only that the server answered.
+      status: "healthy",
       runsCount: 0,
       reliabilityPct: null,
       avgVisualScore: null,
@@ -554,6 +568,17 @@ export async function getModelCatalog(opts: { refresh?: boolean } = {}): Promise
       inflight = null;
     });
   return inflight;
+}
+
+/** Resolve the server-owned model tag again without calling any cloud catalogs. */
+export async function installedOllamaModel(endpointId: string): Promise<string | null> {
+  if (forcedMock()) return null;
+  const models = await listProvider("ollama", "");
+  return (
+    models.find(
+      (raw) => toLiveModel("ollama", raw, null, null, Date.now()).endpoint.id === endpointId,
+    )?.apiModel ?? null
+  );
 }
 
 /** One catalog entry by endpoint id, or null. */

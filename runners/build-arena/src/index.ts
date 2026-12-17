@@ -108,6 +108,8 @@ export { acquireRunAdmission, RunCapacityError, type RunAdmission } from "./run-
 export {
   WORKLOAD_LIMITS,
   WorkloadLimitError,
+  plannedSamplesPerModel,
+  objectiveIdentity,
   validateRunSelection,
   validateWorkload,
 } from "./workload";

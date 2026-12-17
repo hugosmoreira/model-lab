@@ -35,7 +35,9 @@ export default async function Page({
   const defaultTitle =
     view.source === "fixtures"
       ? DEMO_TITLE
-      : `One prompt. ${run.modelCount} model${run.modelCount === 1 ? "" : "s"}. ${view.packName}.`;
+      : run.mode === "verified"
+        ? `${view.packName} · ${run.modelCount} model${run.modelCount === 1 ? "" : "s"}`
+        : `One prompt. ${run.modelCount} model${run.modelCount === 1 ? "" : "s"}. ${view.packName}.`;
   const defaultTakeaway =
     view.source === "fixtures"
       ? DEMO_TAKEAWAY
@@ -65,7 +67,7 @@ export default async function Page({
           ? ("rubric" as const)
           : modelScoreSource(rm);
     const visualN = rm.visualScore?.n ?? null;
-    const partialSamples = visualN != null && visualN < config.samplesPerModel;
+    const partialSamples = visualN != null && visualN < run.samplesPerModel;
     return {
       id: modelIdOf(rm.endpointId),
       mocked: view.mockedEndpointIds.includes(rm.endpointId),
@@ -94,7 +96,7 @@ export default async function Page({
   const scoreLabel = scoreAxisLabel(
     rows.filter((row) => row.visualValue != null).map((row) => row.scoreSource),
   );
-  const footnote = rows.some((row) => row.visualN != null && row.visualN < config.samplesPerModel)
+  const footnote = rows.some((row) => row.visualN != null && row.visualN < run.samplesPerModel)
     ? "* measured n is below the configured sample count; missing scores are not zero"
     : "Missing scores are not zero; compare only like scoring sources";
   // "raycaster-oneshot v1.3 · n=3/model · first-shot · temp 0.7 · scorers: …"
@@ -119,7 +121,10 @@ export default async function Page({
         ]
       : []),
     `${run.pack.slug} ${run.pack.version}`,
-    `planned n=${config.samplesPerModel}/model`,
+    ...(view.manifest.taskCount
+      ? [`${view.manifest.taskCount} tasks × ${view.manifest.repeatsPerTask} repeats`]
+      : []),
+    `planned n=${run.samplesPerModel}/model`,
     config.retryPolicy.generation === "none" ? "first-shot" : "retries allowed",
     `temp ${config.temperature}`,
     `scorers: ${scorerParts.join(" + ")}`,
