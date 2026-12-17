@@ -6,7 +6,7 @@ import { capabilityForModel } from "@/lib/checks";
 import { fixtures, modelColor, modelIdOf } from "@/lib/data";
 import { getRunView } from "@/lib/server/loaders";
 import { modelScoreSource, scoreAxisLabel } from "@/lib/score-presentation";
-import { usd } from "@/lib/format";
+import { countLabel, usd } from "@/lib/format";
 
 /** Reads the persistence store — must render per request. */
 export const dynamic = "force-dynamic";
@@ -35,11 +35,15 @@ export default async function Page({
   const defaultTitle =
     view.source === "fixtures"
       ? DEMO_TITLE
-      : `One prompt. ${run.modelCount} model${run.modelCount === 1 ? "" : "s"}. ${view.packName}.`;
+      : run.mode === "verified"
+        ? `${view.packName} · ${run.modelCount} model${run.modelCount === 1 ? "" : "s"}`
+        : `One prompt. ${run.modelCount} model${run.modelCount === 1 ? "" : "s"}. ${view.packName}.`;
   const defaultTakeaway =
     view.source === "fixtures"
       ? DEMO_TAKEAWAY
-      : "Same brief, identical configuration — here is how they compare.";
+      : run.modelCount === 1
+        ? `${countLabel(run.samplesPerModel, "response")} planned for this model. See the run bundle for individual results.`
+        : "Same brief, identical configuration — here is how they compare.";
 
   /* Error excerpt for a failing model: first failed check of its failed sample. */
   const failureNoteFor = (endpointId: string): string | null => {
@@ -65,7 +69,7 @@ export default async function Page({
           ? ("rubric" as const)
           : modelScoreSource(rm);
     const visualN = rm.visualScore?.n ?? null;
-    const partialSamples = visualN != null && visualN < config.samplesPerModel;
+    const partialSamples = visualN != null && visualN < run.samplesPerModel;
     return {
       id: modelIdOf(rm.endpointId),
       mocked: view.mockedEndpointIds.includes(rm.endpointId),
@@ -94,7 +98,7 @@ export default async function Page({
   const scoreLabel = scoreAxisLabel(
     rows.filter((row) => row.visualValue != null).map((row) => row.scoreSource),
   );
-  const footnote = rows.some((row) => row.visualN != null && row.visualN < config.samplesPerModel)
+  const footnote = rows.some((row) => row.visualN != null && row.visualN < run.samplesPerModel)
     ? "* measured n is below the configured sample count; missing scores are not zero"
     : "Missing scores are not zero; compare only like scoring sources";
   // "raycaster-oneshot v1.3 · n=3/model · first-shot · temp 0.7 · scorers: …"
@@ -119,7 +123,12 @@ export default async function Page({
         ]
       : []),
     `${run.pack.slug} ${run.pack.version}`,
-    `planned n=${config.samplesPerModel}/model`,
+    ...(view.manifest.taskCount && view.manifest.repeatsPerTask
+      ? [
+          `${countLabel(view.manifest.taskCount, "task")} × ${countLabel(view.manifest.repeatsPerTask, "repeat")}`,
+        ]
+      : []),
+    `planned n=${run.samplesPerModel}/model`,
     config.retryPolicy.generation === "none" ? "first-shot" : "retries allowed",
     `temp ${config.temperature}`,
     `scorers: ${scorerParts.join(" + ")}`,

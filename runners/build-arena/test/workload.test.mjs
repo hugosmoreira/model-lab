@@ -85,7 +85,16 @@ test("raw runner and adapter reject excessive and alternate inputs before side e
     ...[0, 5, 1.5, Infinity].map((concurrency) => ({ concurrency })),
     ...[-1, 4, 0.5, Infinity].map((transportRetries) => ({ transportRetries })),
     ...[0, NaN, Infinity].map((maxBudgetUsd) => ({ maxBudgetUsd })),
+    { pack: { ...config().pack, tasks: [{ ...config().pack.tasks[0], id: " " }] } },
+    { pack: { ...config().pack, tasks: Array(2).fill(config().pack.tasks[0]) } },
     { pack: { ...config().pack, tasks: Array(81).fill(config().pack.tasks[0]) } },
+    {
+      samplesPerModel: 9,
+      pack: {
+        ...config().pack,
+        tasks: Array.from({ length: 10 }, (_, i) => ({ ...config().pack.tasks[0], id: String(i) })),
+      },
+    },
     {
       endpoints: Array.from({ length: 8 }, (_, i) => endpoint(String(i))),
       pack: { ...config().pack, tasks: Array(11).fill(config().pack.tasks[0]) },
@@ -103,6 +112,62 @@ test("raw runner and adapter reject excessive and alternate inputs before side e
   assert.deepEqual(readdirSync(root), []);
 });
 
+test("verified repeats plan, score and export 2 models × 5 tasks × 3 passes", async (t) => {
+  const store = new FsRunStore(fixture(t));
+  const tasks = Array.from({ length: 5 }, (_, i) => ({
+    ...config().pack.tasks[0],
+    id: `t${i}`,
+    prompt: `prompt ${i}`,
+  }));
+  const cfg = config({
+    pack: { ...config().pack, tasks },
+    samplesPerModel: 3,
+    endpoints: [endpoint("left"), endpoint("right")],
+  });
+  const adapter = new BuildArenaAdapter(store);
+  const once = adapter.estimateRun({ ...cfg, samplesPerModel: 1 });
+  const estimate = adapter.estimateRun(cfg);
+  assert.equal(estimate.totalSamples, 30);
+  assert.equal(estimate.estOutputTokensPerModel, once.estOutputTokensPerModel * 3);
+  assert.equal(estimate.estDurationSec, once.estDurationSec * 3);
+  const handle = startRun(cfg, { store, providerFactory });
+  const outcome = await handle.done;
+  assert.equal(outcome.samplesScored, 30);
+  const snapshot = store.loadSnapshot(cfg.runId);
+  assert.equal(snapshot.run.samplesPerModel, 15);
+  assert.equal(snapshot.config.samplesPerModel, 3);
+  for (const model of snapshot.models) {
+    assert.equal(model.testsPassed, 15);
+    assert.equal(model.testsTotal, 15);
+    assert.deepEqual(
+      snapshot.samples
+        .filter((row) => row.endpointId === model.endpointId)
+        .map((row) => [row.sampleIndex, row.taskId, row.repeatIndex]),
+      Array.from({ length: 15 }, (_, i) => [i + 1, `t${i % 5}`, Math.floor(i / 5) + 1]),
+    );
+  }
+  const { dir } = await adapter.exportBundle(cfg.runId);
+  const { readFileSync } = await import("node:fs");
+  const read = (name) => readFileSync(join(dir, name), "utf8");
+  const manifest = JSON.parse(read("manifest.json"));
+  assert.deepEqual(
+    [manifest.taskCount, manifest.repeatsPerTask, manifest.samplesPerModel],
+    [5, 3, 15],
+  );
+  const replay = JSON.parse(read("replay.json"));
+  assert.equal(replay.config.samplesPerModel, 3);
+  assert.equal(replay.fingerprintMatchesRecorded, true);
+  assert.equal(replay.evidence.filter((e) => e.status === "included").length, 30);
+  const rows = read("samples.jsonl")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  assert.equal(
+    new Set(rows.map((row) => [row.endpointId, row.taskId, row.repeatIndex].join("/"))).size,
+    30,
+  );
+});
+
 test("valid workload boundaries and explicit budget overrides still execute", async (t) => {
   const root = fixture(t);
   const store = new FsRunStore(root);
@@ -115,7 +180,7 @@ test("valid workload boundaries and explicit budget overrides still execute", as
       name: "x".repeat(200),
       endpoints: Array.from({ length: 8 }, (_, i) => endpoint(String(i))),
       pack: { ...config().pack, tasks },
-      samplesPerModel: 10,
+      samplesPerModel: 1,
       concurrency: 4,
       transportRetries: 3,
     }),

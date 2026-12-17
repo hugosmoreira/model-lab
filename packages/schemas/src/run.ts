@@ -30,6 +30,8 @@ export const RunConfiguration = z.object({
   temperature: z.number(),
   maxOutputTokens: z.number(),
   seed: z.number().nullable(), // null = unseeded run-wide
+  /** Captured with the JSON configuration to reconstruct task identities after restart. */
+  objectiveTaskIds: z.array(z.string()).optional(),
   samplesPerModel: z.number(),
   concurrency: z.number(),
   /** scope is explicit — fixes the prototype's "1 retry" vs "none (first-shot)" conflict */
@@ -167,6 +169,8 @@ export const SampleResult = z.object({
   runId: z.string(),
   endpointId: z.string(),
   sampleIndex: z.number(), // 1-based within model
+  taskId: z.string().optional(),
+  repeatIndex: z.number().int().positive().optional(),
   globalIndex: z.number(), // 1-based within run
   status: SampleStatus,
   score: SampleScore.nullable().default(null), // primary display score
@@ -250,6 +254,8 @@ export const RunManifest = z.object({
   promptHash: z.string(),
   runnerVersion: z.string(),
   date: z.string(), // ISO date of run start
+  taskCount: z.number().int().positive().optional(),
+  repeatsPerTask: z.number().int().positive().optional(),
   samplesPerModel: z.number(),
   modelCount: z.number(),
   scorers: z.array(ScorerType),

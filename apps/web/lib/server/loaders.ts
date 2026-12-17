@@ -32,7 +32,7 @@ import type {
 } from "@model-lab/schemas";
 import * as fx from "@model-lab/schemas/fixtures";
 import { notFound } from "next/navigation";
-import { FsRunStore } from "@model-lab/build-arena-runner";
+import { FsRunStore, objectiveIdentity } from "@model-lab/build-arena-runner";
 import { getStore, type RunStore } from "@model-lab/store";
 import { BROWSER_CHECK_COUNT, CAPABILITY_CHECK_COUNT, capabilityChecksOf } from "@/lib/checks";
 import { humanVisualByEndpoint, latestOverrideBySample, sampleKey } from "@/lib/human-score";
@@ -304,6 +304,12 @@ function manifestFor(run: Run, configuration: RunConfiguration): RunManifest {
     promptHash: run.promptHash,
     runnerVersion: run.runnerVersion,
     date: run.startedAt.slice(0, 10),
+    ...(run.mode === "verified" && configuration.objectiveTaskIds?.length
+      ? {
+          taskCount: configuration.objectiveTaskIds.length,
+          repeatsPerTask: configuration.samplesPerModel,
+        }
+      : {}),
     samplesPerModel: run.samplesPerModel,
     modelCount: run.modelCount,
     scorers: configuration.scorers.filter((s) => s.enabled).map((s) => s.type),
@@ -403,9 +409,14 @@ export async function getRunView(runId: string, selectedStore?: RunStore): Promi
     }
     return rm;
   });
-  const samplesView = samples.map((s) =>
-    scoredSamples.has(sampleKey(s.endpointId, s.sampleIndex)) ? { ...s, humanReviewed: true } : s,
-  );
+  const taskIds = configuration.objectiveTaskIds;
+  const samplesView = samples.map((s) => ({
+    ...s,
+    ...(run.mode === "verified" && taskIds?.length
+      ? objectiveIdentity(taskIds, s.sampleIndex)
+      : {}),
+    ...(scoredSamples.has(sampleKey(s.endpointId, s.sampleIndex)) ? { humanReviewed: true } : {}),
+  }));
 
   // Judge rubric commentary fills the Artifact inspector when the artifact
   // itself carries none.

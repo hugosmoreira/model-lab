@@ -118,6 +118,15 @@ test("concurrent endpoints cannot both spend the same allowance; admitted work i
   assert.equal(result.outcome.status, "partial");
 });
 
+test("verified repeats reserve budget for each response, including later passes", async () => {
+  const cfg = configuration({ samplesPerModel: 3, maxBudgetUsd: 0.009 });
+  const result = await execute(cfg, successful);
+  assert.equal(result.calls, 2);
+  assert.equal(result.outcome.status, "partial");
+  assert.equal(result.outcome.samplesScored, 2);
+  assert.ok(result.outcome.spentUsd <= cfg.maxBudgetUsd);
+});
+
 test("the final planned sample is also checked before admission", async () => {
   const cfg = configuration({ maxBudgetUsd: 0.009 });
   cfg.pack.tasks = Array.from({ length: 3 }, (_, index) => ({

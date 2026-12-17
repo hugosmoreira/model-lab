@@ -17,7 +17,7 @@
  *  - full RunEvent stream persisted to events.jsonl; run.json snapshots after
  *    every sample
  *  - verified mode (Phase 5): per endpoint iterate the pack's TASK list
- *    (sampleIndex = task index, samplesPerModel=1 per task in the MVP), skip
+ *    once per repeat, with a distinct sample index per response. Skip
  *    artifact extraction and browser checks entirely, and score objectively
  *    (exact-match / contains / json-field → binary 10/0). Unevaluable output
  *    → sample.failed(reason "contract"). Events/persistence flow unchanged.
@@ -61,7 +61,7 @@ import { errorMessage } from "./providers/util";
 import { boundedGenerate, MAX_GENERATION_BYTES, ProviderSafetyError } from "./providers/limits";
 import { FsRunStore } from "./store-fs";
 import { acquireRunAdmission, type RunAdmission } from "./run-admission";
-import { validateWorkload } from "./workload";
+import { objectiveIdentity, plannedSamplesPerModel, validateWorkload } from "./workload";
 import {
   RUNNER_VERSION,
   type EndpointConfig,
@@ -214,10 +214,10 @@ function startAdmittedRun(
   const startedAtMs = Date.now();
   const startedAtIso = new Date(startedAtMs).toISOString();
   const fingerprint = creation.fingerprint;
-  /** Verified runs iterate the task list; sampleIndex = 1-based task index. */
   const verified = cfg.mode === "verified";
   const tasks: Task[] = verified ? (cfg.pack.tasks ?? []) : [];
-  const samplesPerEndpoint = verified ? tasks.length : cfg.samplesPerModel;
+  const taskIds = tasks.map((task) => task.id);
+  const samplesPerEndpoint = plannedSamplesPerModel(cfg);
   const totalPlanned = cfg.endpoints.length * samplesPerEndpoint;
   const hash = promptHash(cfg.pack.prompt);
 
@@ -360,7 +360,7 @@ function startAdmittedRun(
       status,
       pack: { slug: cfg.pack.slug, version: cfg.pack.version },
       promptHash: hash,
-      // verified runs: per-model sample count = task count (1 sample per task)
+      // The progress denominator includes every planned response.
       samplesPerModel: samplesPerEndpoint,
       modelCount: cfg.endpoints.length,
       budgetCeilingUsd: cfg.maxBudgetUsd,
@@ -539,6 +539,7 @@ function startAdmittedRun(
       runId: cfg.runId,
       endpointId: ep.id,
       sampleIndex,
+      ...(verified ? objectiveIdentity(taskIds, sampleIndex) : {}),
       globalIndex: samples.length + 1,
       status: "failed",
       score: { failed: true },
@@ -895,7 +896,7 @@ function startAdmittedRun(
   };
 
   /**
-   * Verified mode: one sample = one task. No artifact extraction, no browser
+   * Verified mode: one sample = one attempt at one task. No artifact extraction, no browser
    * checks — the raw output is scored objectively (binary 10/0) with a
    * one-entry scorer trace. Unevaluable output → sample.failed("contract").
    */
@@ -907,10 +908,12 @@ function startAdmittedRun(
     task: Task,
     answerWrong: boolean,
   ): Promise<void> => {
+    const identity = objectiveIdentity(taskIds, s);
     emit("sample.started", {
       endpointId: ep.id,
       sampleIndex: s,
-      message: `${s}/${samplesPerEndpoint} · task ${task.id} · ${task.scorer}`,
+      message: `${s}/${samplesPerEndpoint} · task ${task.id} · repeat ${identity.repeatIndex}/${cfg.samplesPerModel} · ${task.scorer}`,
+      payload: identity,
     });
 
     // -- generation with transport retry --------------------------------
@@ -1006,7 +1009,7 @@ function startAdmittedRun(
         false,
       );
     } else {
-      // tasks passed / task total (RunModel "TESTS n/m" display)
+      // Correct answers across all task repeats.
       st.testsTotal = samplesPerEndpoint;
       st.bestPassed = (st.bestPassed ?? 0) + (outcome.passed ? 1 : 0);
       st.scores.push(outcome.score);
@@ -1017,6 +1020,7 @@ function startAdmittedRun(
         sampleIndex: s,
         globalIndex: samples.length + 1,
         status: "scored",
+        ...identity,
         score: { value: outcome.score },
         primaryScorer: "objective",
         costUsd: round4(cost),
@@ -1046,7 +1050,8 @@ function startAdmittedRun(
         endpointId: ep.id,
         sampleIndex: s,
         level: outcome.passed ? "success" : "warn",
-        message: `task ${task.id} · objective score ${outcome.score.toFixed(1)}`,
+        message: `task ${task.id} · repeat ${identity.repeatIndex} · objective score ${outcome.score.toFixed(1)}`,
+        payload: identity,
       });
     }
     st.status = "generating";
@@ -1079,9 +1084,8 @@ function startAdmittedRun(
       if (pauseGate !== null) await pauseGate;
       if (stopRequested()) return;
       if (verified) {
-        const task = tasks[s - 1];
-        if (task === undefined) continue; // defensive — validation prevents this
-        await runVerifiedSample(provider, ep, st, s, task, firstEndpoint && s === tasks.length);
+        const task = tasks[(s - 1) % tasks.length]!;
+        await runVerifiedSample(provider, ep, st, s, task, firstEndpoint && s % tasks.length === 0);
       } else {
         await runSample(provider, ep, st, s);
       }
@@ -1101,7 +1105,7 @@ function startAdmittedRun(
   const main = async (): Promise<RunOutcome> => {
     emit("run.started", {
       message: verified
-        ? `${cfg.runId} · ${cfg.endpoints.length} models · ${tasks.length} tasks · budget $${cfg.maxBudgetUsd.toFixed(2)}`
+        ? `${cfg.runId} · ${cfg.endpoints.length} models × ${tasks.length} tasks × ${cfg.samplesPerModel} repeats · ${totalPlanned} responses · budget $${cfg.maxBudgetUsd.toFixed(2)}`
         : `${cfg.runId} · ${cfg.endpoints.length} models · n=${cfg.samplesPerModel} · budget $${cfg.maxBudgetUsd.toFixed(2)}`,
       payload: { fingerprint },
     });

@@ -12,9 +12,12 @@ function csvField(value: string): string {
 }
 
 /** Scoring method and measured n travel with every exported row. */
-export function buildCsv(rows: ShareCardRow[]): string {
+export function buildCsv(rows: ShareCardRow[], manifest?: RunManifest): string {
+  const objective = manifest?.taskCount && manifest.repeatsPerTask;
   const header =
-    "model,score,score_source,score_n,tests,cost_usd,latency_seconds,samples_recorded,mocked";
+    "model,score,score_source,score_n,tests,cost_usd,latency_seconds,samples_recorded," +
+    (objective ? "tasks,repeats_per_task,planned_per_model," : "") +
+    "mocked";
   const lines = rows.map((r) =>
     [
       r.id,
@@ -25,6 +28,13 @@ export function buildCsv(rows: ShareCardRow[]): string {
       r.costUsd.toFixed(2),
       r.latencyMs !== null ? (r.latencyMs / 1000).toFixed(1) : "",
       String(r.sampleCount),
+      ...(objective
+        ? [
+            String(manifest.taskCount),
+            String(manifest.repeatsPerTask),
+            String(manifest.samplesPerModel),
+          ]
+        : []),
       r.mocked === true ? "true" : "",
     ]
       .map(csvField)
