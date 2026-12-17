@@ -18,7 +18,7 @@ import { capabilityForModel, type CapabilityTally } from "@/lib/checks";
 import { endpointProviderLabel, modelColor, modelIdOf, shortNameOf } from "@/lib/data";
 import { getRunView } from "@/lib/server/loaders";
 import { modelScoreSource, scoreAxisLabel, SCORE_LABELS } from "@/lib/score-presentation";
-import { mmss, seconds, usd } from "@/lib/format";
+import { countLabel, mmss, seconds, usd } from "@/lib/format";
 
 /** Reads the persistence store — must render per request. */
 export const dynamic = "force-dynamic";
@@ -140,7 +140,8 @@ export default async function ResultsPage({ params }: { params: Promise<{ runId:
     judge?.briefScores[endpointId] ?? null;
 
   /* ---------- header meta ---------- */
-  const meta = `${runManifest.date} · ${mmss(run.elapsedSec ?? 0)} duration · ${run.modelCount} models · n=${n} each · ${samples.length} samples`;
+  const recorded = countLabel(samples.length, "sample");
+  const meta = `${runManifest.date} · ${mmss(run.elapsedSec ?? 0)} duration · ${countLabel(run.modelCount, "model")} · n=${n} each · ${recorded}`;
 
   /* ---------- verdict narrative tinting ---------- */
   const tints = new Map(
@@ -170,7 +171,7 @@ export default async function ResultsPage({ params }: { params: Promise<{ runId:
           return { name: s.name.toUpperCase(), color: "var(--color-muted)" };
       }
     });
-  if (run.compositeWeighting.efficiency > 0) {
+  if (!isVerified && run.compositeWeighting.efficiency > 0) {
     // objective efficiency scorer is implied by a non-zero composite weight
     scorerBadges.push({ name: "OBJECTIVE (efficiency)", color: "var(--color-model-gpt)" });
   }
@@ -230,7 +231,7 @@ export default async function ResultsPage({ params }: { params: Promise<{ runId:
 
   const categories: CategoryRow[] = [
     {
-      name: "Run success",
+      name: isVerified ? "Responses scored" : "Run success",
       scorer: hasBrowserScorer ? "browser scorer" : "objective scorer",
       bars: runModels.map((rm) => {
         const st = statsFor(rm.endpointId);
@@ -532,8 +533,8 @@ export default async function ResultsPage({ params }: { params: Promise<{ runId:
         ) : (
           <Callout variant="note" style={{ padding: "14px 18px" }}>
             <span style={{ fontSize: 13.5 }}>
-              Run {run.status} — {samples.length} samples · {usd(run.costSpentUsd)}. No verdict
-              narrative recorded for this run.
+              Run {run.status} — {recorded} · {usd(run.costSpentUsd)}. No verdict narrative recorded
+              for this run.
             </span>
           </Callout>
         )}
@@ -548,26 +549,35 @@ export default async function ResultsPage({ params }: { params: Promise<{ runId:
               {b.name}
             </span>
           ))}
-          <span style={{ fontSize: 12, color: "var(--color-faint)", marginLeft: "auto" }}>
-            Composite weighting: browser {weights.browser}% · visual {weights.visual}% · efficiency{" "}
-            {weights.efficiency}%{" "}
-            <button
-              type="button"
-              disabled
-              title="Weights are recorded with the run and cannot be edited afterward"
-              style={{
-                background: "none",
-                border: "none",
-                padding: 0,
-                font: "inherit",
-                color: "var(--color-disabled)",
-                textDecoration: "underline",
-                cursor: "not-allowed",
-              }}
-            >
-              edit
-            </button>
-          </span>
+          {isVerified ? (
+            <span style={{ fontSize: 12, color: "var(--color-muted)", marginLeft: "auto" }}>
+              {runManifest.taskCount && runManifest.repeatsPerTask
+                ? `${countLabel(runManifest.taskCount, "task")} × ${countLabel(runManifest.repeatsPerTask, "repeat")} per model · `
+                : ""}
+              Correct answers score 10, incorrect answers score 0.
+            </span>
+          ) : (
+            <span style={{ fontSize: 12, color: "var(--color-faint)", marginLeft: "auto" }}>
+              Composite weighting: browser {weights.browser}% · visual {weights.visual}% ·
+              efficiency {weights.efficiency}%{" "}
+              <button
+                type="button"
+                disabled
+                title="Weights are recorded with the run and cannot be edited afterward"
+                style={{
+                  background: "none",
+                  border: "none",
+                  padding: 0,
+                  font: "inherit",
+                  color: "var(--color-disabled)",
+                  textDecoration: "underline",
+                  cursor: "not-allowed",
+                }}
+              >
+                edit
+              </button>
+            </span>
+          )}
         </div>
 
         {/* Two-column body */}
@@ -670,60 +680,62 @@ export default async function ResultsPage({ params }: { params: Promise<{ runId:
             </div>
 
             {/* Win/tie/loss matrix */}
-            <Panel style={{ padding: "14px 18px" }}>
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  marginBottom: 10,
-                  gap: 10,
-                  flexWrap: "wrap",
-                }}
-              >
-                <span style={{ fontSize: 14, fontWeight: 600 }}>
-                  Win / tie / loss — judge pairs, order-swapped
-                </span>
-                {judge !== null && (
-                  <span
-                    style={{
-                      ...mono,
-                      fontSize: 11,
-                      color:
-                        run.judgeReversalCount > 0 ? "var(--color-amber)" : "var(--color-faint)",
-                    }}
-                  >
-                    {run.judgeReversalCount > 0
-                      ? `${run.judgeReversalCount} order reversal${run.judgeReversalCount === 1 ? "" : "s"} detected`
-                      : "no order reversals"}
+            {(judge !== null || (!isVerified && run.modelCount > 1)) && (
+              <Panel style={{ padding: "14px 18px" }}>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    marginBottom: 10,
+                    gap: 10,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <span style={{ fontSize: 14, fontWeight: 600 }}>
+                    Win / tie / loss — judge pairs, order-swapped
                   </span>
+                  {judge !== null && (
+                    <span
+                      style={{
+                        ...mono,
+                        fontSize: 11,
+                        color:
+                          run.judgeReversalCount > 0 ? "var(--color-amber)" : "var(--color-faint)",
+                      }}
+                    >
+                      {run.judgeReversalCount > 0
+                        ? `${run.judgeReversalCount} order reversal${run.judgeReversalCount === 1 ? "" : "s"} detected`
+                        : "no order reversals"}
+                    </span>
+                  )}
+                </div>
+                {judge !== null ? (
+                  <>
+                    <WTLMatrix rows={matrixRows} matrix={judge.wtlMatrix} />
+                    <span
+                      style={{
+                        fontSize: 11,
+                        color: "var(--color-faint)",
+                        display: "block",
+                        marginTop: 8,
+                      }}
+                    >
+                      Read as row vs column: W–T–L over {judge.judgePairs.length} pairs,{" "}
+                      {view.source === "store"
+                        ? "best build judged in both presentation orders per pair"
+                        : `n=${n} samples × 2 orders per pair`}
+                      . ⟲ = verdict reversed when answer order was swapped — the flagged pair is
+                      excluded from the aggregate verdict; cells show raw tallies.
+                    </span>
+                  </>
+                ) : (
+                  <EmptyState
+                    title="No judge scorer in this run"
+                    hint="Pairwise verdicts require a completed judge comparison."
+                  />
                 )}
-              </div>
-              {judge !== null ? (
-                <>
-                  <WTLMatrix rows={matrixRows} matrix={judge.wtlMatrix} />
-                  <span
-                    style={{
-                      fontSize: 11,
-                      color: "var(--color-faint)",
-                      display: "block",
-                      marginTop: 8,
-                    }}
-                  >
-                    Read as row vs column: W–T–L over {judge.judgePairs.length} pairs,{" "}
-                    {view.source === "store"
-                      ? "best build judged in both presentation orders per pair"
-                      : `n=${n} samples × 2 orders per pair`}
-                    . ⟲ = verdict reversed when answer order was swapped — the flagged pair is
-                    excluded from the aggregate verdict; cells show raw tallies.
-                  </span>
-                </>
-              ) : (
-                <EmptyState
-                  title="No judge scorer in this run"
-                  hint="Pairwise W–T–L verdicts require an LLM-judge scorer — this run scored with browser checks only."
-                />
-              )}
-            </Panel>
+              </Panel>
+            )}
           </div>
 
           {/* RIGHT rail */}
@@ -790,7 +802,7 @@ export default async function ResultsPage({ params }: { params: Promise<{ runId:
                         color with the gate named below, never as a partial pass. */}
                     <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                       <span style={{ color: "var(--color-faint)", fontSize: 10 }}>
-                        {gated ? "GATE FAILED" : "CAPABILITY"}
+                        {isVerified ? "CORRECT" : gated ? "GATE FAILED" : "CAPABILITY"}
                       </span>
                       <span style={gated ? { color: "var(--color-red)" } : undefined}>
                         {cap?.passed != null ? (

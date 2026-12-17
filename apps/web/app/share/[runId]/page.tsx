@@ -6,7 +6,7 @@ import { capabilityForModel } from "@/lib/checks";
 import { fixtures, modelColor, modelIdOf } from "@/lib/data";
 import { getRunView } from "@/lib/server/loaders";
 import { modelScoreSource, scoreAxisLabel } from "@/lib/score-presentation";
-import { usd } from "@/lib/format";
+import { countLabel, usd } from "@/lib/format";
 
 /** Reads the persistence store — must render per request. */
 export const dynamic = "force-dynamic";
@@ -41,7 +41,9 @@ export default async function Page({
   const defaultTakeaway =
     view.source === "fixtures"
       ? DEMO_TAKEAWAY
-      : "Same brief, identical configuration — here is how they compare.";
+      : run.modelCount === 1
+        ? `${countLabel(run.samplesPerModel, "response")} planned for this model. See the run bundle for individual results.`
+        : "Same brief, identical configuration — here is how they compare.";
 
   /* Error excerpt for a failing model: first failed check of its failed sample. */
   const failureNoteFor = (endpointId: string): string | null => {
@@ -121,8 +123,10 @@ export default async function Page({
         ]
       : []),
     `${run.pack.slug} ${run.pack.version}`,
-    ...(view.manifest.taskCount
-      ? [`${view.manifest.taskCount} tasks × ${view.manifest.repeatsPerTask} repeats`]
+    ...(view.manifest.taskCount && view.manifest.repeatsPerTask
+      ? [
+          `${countLabel(view.manifest.taskCount, "task")} × ${countLabel(view.manifest.repeatsPerTask, "repeat")}`,
+        ]
       : []),
     `planned n=${run.samplesPerModel}/model`,
     config.retryPolicy.generation === "none" ? "first-shot" : "retries allowed",

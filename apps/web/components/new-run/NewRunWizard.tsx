@@ -15,7 +15,7 @@ import type { EndpointAvailability } from "@/lib/server/run-service";
 import type { ModelDefinition, ModelEndpoint, Provider, RunMode } from "@model-lab/schemas";
 import { Callout, EmptyState, ModelDot, ProgressBar, StatusDot } from "@/components/ui/primitives";
 import { fixtures, getModelForEndpoint } from "@/lib/data";
-import { usd } from "@/lib/format";
+import { countLabel, usd } from "@/lib/format";
 import {
   ctxLabel,
   groupThousands,
@@ -235,6 +235,7 @@ export function NewRunWizard({
   const budgetUsd = state.budgetUsd;
   const callsPerModel = isVerified ? taskCount * samples : samples;
   const calls = n * callsPerModel;
+  const verifiedPlan = `${countLabel(taskCount, "task")} × ${countLabel(samples, "repeat")}`;
 
   // Every repeat of every task incurs a new prompt and output.
   const estOut = isVerified
@@ -342,8 +343,8 @@ export function NewRunWizard({
     {
       k: "Planned responses",
       v: isVerified
-        ? `${calls} (${n} models × ${taskCount} tasks × ${samples} repeats)`
-        : `${calls} (${n} models × ${samples} samples)`,
+        ? `${calls} (${countLabel(n, "model")} × ${verifiedPlan})`
+        : `${calls} (${countLabel(n, "model")} × ${countLabel(samples, "sample")})`,
     },
     { k: "Est. tokens", v: n > 0 ? `${kTokens(tok.low)} – ${kTokens(tok.high)}` : "—" },
     {
@@ -367,7 +368,7 @@ export function NewRunWizard({
     pack ? `${pack.name} ${pack.version}` : "none selected",
     `${n} selected`,
     isVerified ? `${samples} per task` : `n=${samples}`,
-    isVerified ? "1 objective scorer" : `${enabledScorers.length} automatic scorers`,
+    isVerified ? "1 objective scorer" : countLabel(enabledScorers.length, "automatic scorer"),
     simulated ? "Simulated cost" : costLabel,
   ];
 
@@ -394,7 +395,7 @@ export function NewRunWizard({
     {
       name: isVerified ? "Repeats per task" : "Samples per model",
       sub: isVerified
-        ? `${taskCount} tasks × ${samples} repeats = ${callsPerModel} responses per model`
+        ? `${verifiedPlan} = ${countLabel(callsPerModel, "response")} per model`
         : samples === 1
           ? "n=1 is an anecdote — raise it before publishing a claim"
           : `${cfg.retryPolicy.generation === "none" ? "first-shot only" : "with retries"} · mean and min–max across samples`,
@@ -891,9 +892,9 @@ export function NewRunWizard({
             <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 760 }}>
               {providerGroups.length === 0 && (
                 <EmptyState
-                  title={models.length <= 1 ? "No models listed" : "No models match"}
+                  title={models.length === 0 ? "No models listed" : "No models match"}
                   hint={
-                    models.length <= 1
+                    models.length === 0
                       ? "Add a provider key (ANTHROPIC_API_KEY, OPENAI_API_KEY, GOOGLE_API_KEY, DEEPSEEK_API_KEY) to .env or start Ollama, then reload."
                       : "Clear the search, switch the All / Cloud / Local filter, or show older models."
                   }

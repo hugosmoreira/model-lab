@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { RunManifest } from "@model-lab/schemas";
+import { countLabel } from "@/lib/format";
 
 function Field({ k, v }: { k: string; v: string }) {
   return (
@@ -80,7 +81,10 @@ export function ReproStrip({ manifest }: { manifest: RunManifest }) {
       <Field k="prompt hash" v={manifest.promptHash} />
       <Field k="runner" v={manifest.runnerVersion} />
       <Field k="date" v={manifest.date} />
-      <Field k="samples" v={`n=${manifest.samplesPerModel} × ${manifest.modelCount} models`} />
+      <Field
+        k="samples"
+        v={`n=${manifest.samplesPerModel} × ${countLabel(manifest.modelCount, "model")}`}
+      />
       <Field k="scorers" v={manifest.scorers.join(" + ")} />
       {manifest.environment != null && (
         <Field

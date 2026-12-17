@@ -1,5 +1,10 @@
 /** Number/display formatting rules inferred from the prototypes. */
 
+/** For regular plurals such as models, tasks and repeats. */
+export function countLabel(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
 export function usd(n: number): string {
   return `$${n.toFixed(2)}`;
 }
