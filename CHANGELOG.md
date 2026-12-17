@@ -24,11 +24,18 @@ All notable changes to Model Lab are recorded here. The format follows
   twenty minutes in total; the 30-second idle limit applies once text starts.
 - New Run offers a per-run budget ceiling of $2, $5, $10 or $25.
 - Raise the `sharp` override to 0.35.5 (librsvg advisory GHSA-wq5f-xc86-pv6w) and
-  pin `source-map-js` to 1.2.2 (GHSA-68fv-2mgg-jv7q). The high-severity `braces`
-  advisory GHSA-vfj7-8cjw-p6xm has no patched release and reaches only lint
-  tooling (`eslint-config-next` → `fast-glob` → `micromatch`), so `pnpm audit`
-  ignores that one advisory by id; every other high advisory still fails CI.
-  Remove the exception once a fixed `braces` or a `micromatch`-free path ships.
+  pin `source-map-js` to 1.2.2 (GHSA-68fv-2mgg-jv7q).
+- Update Next.js to 15.5.31, Zod to 4.6.7, pnpm to 10.34.10 and the affected
+  lint dependencies. Remove the audit exception for the
+  [withdrawn braces advisory](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm).
+- Update Playwright to 1.66.0 and require the separately hash-pinned Chrome
+  Headless Shell 159.0.8154.107 or newer. Run `pnpm browser:install` after
+  installing the frozen lockfile.
+- Build with Node 22.24.0 and use a digest-pinned Wolfi runtime with updated
+  browser libraries and a tested Expat 2.11.0 backport for CVE-2026-137992.
+  Bind the offline Trivy scan to the tested image, verify advisory freshness
+  and package coverage, and fail on every HIGH or CRITICAL finding.
+  See the [container advisory review](docs/CONTAINER_ADVISORY_REVIEW.md).
 - Bound all mutation JSON bodies to 64 KiB and ten seconds of reading, including
   requests with missing or incorrect Content-Length. Reject compressed bodies.
 - Limit new annotation notes to 4,000 UTF-16 units and total persisted text to

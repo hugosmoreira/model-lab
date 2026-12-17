@@ -10,7 +10,7 @@ int main(int argc, char **argv) {
   Dl_info info;
   if (!dladdr((void *)XML_ExpatVersion, &info)) return 1;
   printf("XML_ExpatVersion=%s resolved=%s\n", XML_ExpatVersion(), info.dli_fname);
-  if (strcmp(XML_ExpatVersion(), argc > 1 ? argv[1] : "expat_2.8.4")) return 2;
+  if (strcmp(XML_ExpatVersion(), argc > 1 ? argv[1] : "expat_2.11.0")) return 2;
   const char *normal="<x:xmpmeta xmlns:x='adobe:ns:meta/'><title>normal &amp; valid</title></x:xmpmeta>";
   XML_Parser parser=XML_ParserCreateNS(NULL, ':');
   if (!parser) return 3;

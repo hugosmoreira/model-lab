@@ -20,8 +20,9 @@ Download published source archives and checksums from
 [GitHub Releases](https://github.com/hugosmoreira/model-lab/releases). The
 [2026-09-17 audit](docs/AUDIT-2026-09-17.md) led to changes in artifact isolation,
 spending controls, evidence storage and result labeling. The
-[release plan](docs/RELEASE_PLAN.md) records verification and the unresolved
-native advisory and redistribution gates that still block container publication.
+[container advisory review](docs/CONTAINER_ADVISORY_REVIEW.md) covers the
+newer, unreleased image. The [release plan](docs/RELEASE_PLAN.md) tracks
+clean-commit CI and redistribution checks before container publication.
 
 ![Results of a judged three-way benchmark](docs/screenshots/results-judged.png)
 

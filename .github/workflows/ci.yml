@@ -86,8 +86,10 @@ jobs:
       - name: PostgreSQL annotation migration and concurrent admission
         run: python3 scripts/check_annotation_postgres.py
 
-      - name: Image-layer scanner regression
-        run: python3 scripts/check_image_layers.py
+      - name: Image-layer and vulnerability scanner regressions
+        run: |
+          python3 scripts/check_image_layers.py
+          python3 -m unittest discover -s scripts -p test_image_vulnerability_scan.py
 
       # Audit build tooling as well as the smaller production runtime graph.
       - name: All workspace JavaScript dependency advisories
@@ -140,7 +142,7 @@ jobs:
       - name: Build once, inspect every image layer and exercise the container
         run: python3 scripts/docker_release_check.py --image model-lab:ci
       - name: Offline scan of the tested image using fresh public advisories
-        run: python3 scripts/image_vulnerability_scan.py --image model-lab:ci
+        run: python3 scripts/image_vulnerability_scan.py --image model-lab:ci --release-report artifacts-data/release-check.json
       - name: Retain synthetic release-check evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

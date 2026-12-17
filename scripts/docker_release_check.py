@@ -84,6 +84,7 @@ def build_image(image, work, report):
         ".env", ".env.local", "apps/web/.env.local", "apps/web/.env.production.local",
         "packages/store/fixture/.env", "packages/store/fixture/.env.example",
         "artifacts-data/private-output.txt", "apps/web/artifacts-data/private-output.txt",
+        "supabase/.temp/packaging-sentinel", ".pnpm-store/packaging-sentinel",
         "packages/store/fixture/private.db", "packages/store/fixture/private.db-wal",
         "packages/store/fixture/private.db-shm", "apps/web/fixture/private.sqlite3",
     )
@@ -105,7 +106,9 @@ def build_image(image, work, report):
         archive, (
             r"^app/node_modules/\.pnpm/(?:sharp@|@img\+sharp-)",
             r"^app/node_modules/\.pnpm/(?:eslint(?:@|-)|@eslint\+|@typescript-eslint\+|typescript-eslint@|prettier@|stable-hash@|tailwindcss@|@tailwindcss\+)",
-            r"^(?:usr/)?lib/[^/]+/libexpat\.so\.(?!1\.12\.4$)[0-9]+\.[0-9]+\.[0-9]+$",
+            r"^(?:usr/)?lib/(?:[^/]+/)?libexpat\.so\.(?!1\.14\.0$)[0-9]+\.[0-9]+\.[0-9]+$",
+            r"^(?:usr/)?lib/(?:[^/]+/)?libxml2\.so\.2(?:\.|$)",
+            r"^(?:opt/corepack/|usr/local/lib/node_modules/(?:npm|corepack)/)",
         ),
     )
     report["sentinelLayerCheck"]["syntheticPaths"] = list(sentinels)
@@ -255,7 +258,9 @@ def smoke_image(image, work, report, check_interrupted):
             "docker", "exec", primary, "node", "-e",
             "const fs=require('node:fs'); if(process.getuid()===0)throw Error('root runtime');"
             "fs.writeFileSync('/data/runtime-write-check','synthetic');"
-            "console.log(JSON.stringify({uid:process.getuid(),gid:process.getgid(),node:process.version}));",
+            "console.log(JSON.stringify({uid:process.getuid(),gid:process.getgid(),node:process.version,"
+            "sqlite:process.versions.sqlite,nodeSha256:require('node:crypto').createHash('sha256')"
+            ".update(fs.readFileSync(process.execPath)).digest('hex')}));",
         ))
         cli_output = output(
             "docker", "run", "--rm", "--network", "none", "--read-only",
@@ -290,20 +295,32 @@ def smoke_image(image, work, report, check_interrupted):
         report["packagedLicenseInventory"] = json.loads(output(
             "docker", "exec", "--workdir", "/app", primary, "node", "scripts/image_license_inventory.mjs",
         ))
-        report["expatPackage"] = output("docker", "exec", primary, "dpkg-query", "-W", "libexpat1")
-        expect(report["expatPackage"] == "libexpat1:amd64\t2.8.4-0modellab1", "Unexpected Expat package version")
-        report["expatLibrary"] = output("docker", "exec", primary, "readlink", "-f", "/lib/x86_64-linux-gnu/libexpat.so.1")
-        expect(report["expatLibrary"].endswith("/libexpat.so.1.12.4"), "Unexpected Expat ABI target")
+        expect(report["packagedLicenseInventory"]["systemSboms"], "Wolfi package provenance is missing")
+        report["expatPackage"] = output("docker", "exec", primary, "apk", "info", "-v", "-e", "libexpat1")
+        expect(report["expatPackage"] == "libexpat1-2.11.0_p1-r0", "Unexpected Expat package version")
+        report["expatLibrary"] = output("docker", "exec", primary, "readlink", "-f", "/usr/lib/libexpat.so.1")
+        expect(report["expatLibrary"] == "/usr/lib/libexpat.so.1.14.0", "Unexpected Expat ABI target")
         report["expatSha256"] = output("docker", "exec", primary, "sha256sum", report["expatLibrary"]).split()[0]
         report["expatNotices"] = json.loads(output(
             "docker", "exec", primary, "node", "-e",
             "const fs=require('node:fs'),crypto=require('node:crypto');const root='/usr/share/doc/libexpat1/';"
-            "const files=['copyright','changelog','build-recipe.sh','source-provenance.txt'];"
+            "const files=['copyright','changelog','build-package.sh','APKBUILD','1537.patch','source-provenance.txt'];"
             "const records=files.map(name=>{const b=fs.readFileSync(root+name);if(!b.length)throw Error('Empty Expat notice');"
             "return {path:root+name,bytes:b.length,sha256:crypto.createHash('sha256').update(b).digest('hex')};});"
-            "if(!fs.readFileSync(root+'source-provenance.txt','utf8').includes('656ae1cc8da3b4ea513bb4e254f33e6243938084c0ec6239da873376b09985a7'))"
+            "const provenance=fs.readFileSync(root+'source-provenance.txt','utf8');"
+            "if(!provenance.includes('61e7614b602201c28a189dafee78f5bceaee192bbde46a930752ff09cf5542fa')"
+            "||!provenance.includes('55350bc82eeb09b0626bda68f590ebdeafc271b064b947e7cbd40e4924df2351'))"
             "throw Error('Expat source provenance missing');console.log(JSON.stringify(records));",
         ))
+        expected_notices = {
+            "copyright": "31b15de82aa19a845156169a17a5488bf597e561b2c318d159ed583139b25e87",
+            "changelog": "eaaa690c4de36183599dbf92d5b68e490f10847d559b325a37bc8376926358de",
+            "1537.patch": "55350bc82eeb09b0626bda68f590ebdeafc271b064b947e7cbd40e4924df2351",
+        }
+        for recipe in ("build-package.sh", "APKBUILD"):
+            expected_notices[recipe] = hashlib.sha256((ROOT / "scripts/container" / recipe).read_bytes()).hexdigest()
+        actual_notices = {Path(row["path"]).name: row["sha256"] for row in report["expatNotices"]}
+        expect(expected_notices.items() <= actual_notices.items(), "Expat source or recipe mismatch")
         chromium_launch = command(
             "docker", "exec", "--env", "DEBUG=pw:browser", "--workdir", "/app", primary,
             "node", "--experimental-strip-types", "--disable-warning=ExperimentalWarning", "-e",
@@ -314,6 +331,8 @@ def smoke_image(image, work, report, check_interrupted):
             ".catch(e=>{console.error(e);process.exit(1)});",
         )
         report["chromium"] = chromium_launch.stdout.strip()
+        pinned = json.loads((ROOT / "runners/build-arena/browser-runtime.json").read_text(encoding="utf-8"))
+        expect(report["chromium"] == pinned["version"], "Image did not launch the pinned browser")
         report["webgl"] = json.loads(output(
             "docker", "exec", "--workdir", "/app", primary,
             "node", "--experimental-strip-types", "--disable-warning=ExperimentalWarning",

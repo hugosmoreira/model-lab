@@ -2,7 +2,7 @@
   "name": "model-lab",
   "private": true,
   "version": "0.2.0-rc.2",
-  "packageManager": "pnpm@10.34.5",
+  "packageManager": "pnpm@10.34.10",
   "scripts": {
     "browser:install": "node --experimental-strip-types --disable-warning=ExperimentalWarning apps/web/scripts/install-browser.mjs",
     "dev": "pnpm --filter @model-lab/web dev",
@@ -25,10 +25,10 @@
     "@eslint/eslintrc": "^3.3.0",
     "@eslint/js": "^9.0.0",
     "eslint": "^9.0.0",
-    "eslint-config-next": "^15.5.25",
+    "eslint-config-next": "^15.5.31",
     "globals": "^16.0.0",
     "prettier": "^3.9.6",
-    "typescript-eslint": "^8.70.0"
+    "typescript-eslint": "^8.76.0"
   },
   "pnpm": {
     "overrides": {
@@ -40,11 +40,6 @@
     "onlyBuiltDependencies": [
       "esbuild",
       "unrs-resolver"
-    ],
-    "auditConfig": {
-      "ignoreGhsas": [
-        "GHSA-vfj7-8cjw-p6xm"
-      ]
-    }
+    ]
   }
 }
