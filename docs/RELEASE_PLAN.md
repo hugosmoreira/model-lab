@@ -6,8 +6,9 @@ is published as a source prerelease. Application, build and secret checks pass
 on its unchanged tagged commit; downloaded assets match their checksums.
 Main/tag rules, release review and private vulnerability reporting are active
 and verified. The 2026-12-17 local Linux/amd64 candidate passed the full image
-rehearsal and strict offline advisory scan. R10 still requires clean-commit CI
-and a distribution review. No container or hosted service has been published.
+rehearsal and strict offline advisory scan. [PR #31 CI](https://github.com/hugosmoreira/model-lab/actions/runs/50123484629)
+also passed all three jobs. R10 remains on hold for [redistribution evidence](REDISTRIBUTION_REVIEW.md),
+the exact publication candidate's checks and explicit approval.
 
 The source prerelease includes the listener repair and
 [verification of the recent eleven-finding audit](SECURITY_AUDIT_VERIFICATION-2026-09-22.md).
@@ -20,7 +21,21 @@ as work is verified; keep the audit as a record of the original findings.
 
 ## Product audit and hands-on validation — 2026-12-17
 
-Tested the packaged production server on loopback with an isolated SQLite
+**After the repair**, the production web app and CLI each completed 30 synthetic
+responses for two models, five tasks and three repeats. Browser run
+`run_babb8d01` recorded 15 per model. The Results export link led to Share Studio.
+CSV and JSON agreed on counts, scores of 12/15 and 15/15 and the mock labels.
+The ZIP contained 30 distinct endpoint, task and repeat combinations. CLI
+run `run_3b76f7aa` matched. The [walkthrough](../README.md#try-a-verified-benchmark)
+uses the same settings. The full workspace suite passed 154 tests with no skips.
+
+An installed Ollama model completed two passes of the same five structured
+tasks with 10/10 correct. A separate browser session reopened the SQLite
+results, displayed repeat two and completed the optional one-token probe.
+The probe was excluded from the score. These are smoke tests of one local
+configuration. They do not establish a model ranking or verify paid services.
+
+**Before the repair**, we tested the packaged production server on loopback with an isolated SQLite
 volume, forced mocks and the judge disabled. No provider credentials, external
 inference or paid calls were involved. This exercised the updated app and
 browser on a development build before the final inventory and notice edits.
@@ -31,12 +46,12 @@ browser on a development build before the final inventory and notice edits.
 | Results → Create Share Card → Share Studio | Two synthetic outputs passed 5/5 each. The blank control retained its failed canvas gate and 0/5. CSV and JSON each contained three mock-labelled rows. The ZIP opened with 20 entries, including raw outputs, artifacts and screenshots. | Route the disabled Results export control directly to Share Studio or offer the same downloads there. Preserve the synthetic labels. |
 | CLI verified mode with repeats | Both `run_d0ada9b5` and the final image's `run_7c1543a5` announced n=3 for two models on the five-task `structured-json-mini` pack. Each returned success after ten responses. A separate Build Arena control ran three samples per model correctly. | **Before comparing objective results**, reject unsupported repeats explicitly or implement all 30 responses. Check distinct task/repeat identities, admission, cost, persistence and export totals together. |
 
-The [run service](../apps/web/lib/server/run-service.ts) forces one sample
-in verified mode. The [workload check](../runners/build-arena/src/workload.ts)
-and [runner](../runners/build-arena/src/run.ts) both count tasks once. Changing
-only the CLI message would leave the requested runs incomplete.
+The original run service forced one pass in verified mode. The updated
+[workload check](../runners/build-arena/src/workload.ts) and
+[runner](../runners/build-arena/src/run.ts) count every task repeat, including
+it in the 80-response limit and per-call budget checks.
 
-Reproduce the count mismatch without providers on the tested image.
+Reproduce the old count mismatch on the pre-repair local image.
 
 ```sh
 docker run --rm --network none --init --cap-drop ALL --security-opt no-new-privileges \

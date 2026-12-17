@@ -1,6 +1,15 @@
 # Container advisory review
 
-## Local remediation verified on 2026-12-17 UTC
+## Remediation verified on 2026-12-17 UTC
+
+[PR #31](https://github.com/hugosmoreira/model-lab/pull/31) at
+`072ea35047d55de9c83babfe94a510309eb95b5c` passed all three hosted CI jobs.
+The [Docker job](https://github.com/hugosmoreira/model-lab/actions/runs/50123484629/job/154553909157)
+scanned the tested image `sha256:4745b092e070f00d5e3367462d9477caaafebaed846d824f7562473de82fba0a`
+with the public database timestamp below. Trivy detected 105 Wolfi packages
+and reported zero occurrences across all severities. Both blocking counts
+were zero. This hosted build has its own image identity. Its checks do not
+clear the [redistribution hold](REDISTRIBUTION_REVIEW.md).
 
 **The local image passed. Publication is on hold.** These results cover
 Linux/amd64 at `4533063d62ec6d4167083716690f27d28db1b71a` and the uncommitted
@@ -175,9 +184,9 @@ this database.
   restart, a forced interruption recorded as partial, offline restore with
   matching evidence hashes and read-only mutation rejection all passed.
 - The [release plan](RELEASE_PLAN.md) records the interactive synthetic run,
-  verified exports and objective-repeat defect. The [current notice inventory](../THIRD_PARTY_NOTICES.md)
-  lists outstanding source and redistribution work. Rerun clean-commit CI
-  and complete that review before asking for publication approval.
+  verified exports and objective-repeat repair. The [current notice inventory](../THIRD_PARTY_NOTICES.md)
+  lists outstanding source and redistribution work. Repeat the checks for the
+  exact candidate and complete that review before seeking publication approval.
 
 ## Historical reviews from September 2026
 

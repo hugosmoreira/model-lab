@@ -9,6 +9,9 @@ image's `MIT` label describes Model Lab; it does not relicense the image's conte
 **Distribution review is open.** Use the `packagedLicenseInventory` and
 `expatNotices` fields from the exact image's release report. The
 [advisory review](docs/CONTAINER_ADVISORY_REVIEW.md) records the tested build.
+The [redistribution review](docs/REDISTRIBUTION_REVIEW.md) matches the browser
+notice, native package metadata and three npm notices to this build. It records
+the remaining source, permission and attribution decisions.
 
 - Node 22.24.0 retains its bundled terms in `/usr/local/LICENSE`. Playwright
   1.66.0 launches Chrome Headless Shell 159.0.8154.107. Its
