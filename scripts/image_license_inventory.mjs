@@ -46,6 +46,15 @@ for (const entry of readdirSync(join(root, "node_modules/.pnpm"), { withFileType
 }
 
 const systemNotices = [];
+// Wolfi ships per-package SPDX files alongside its APK database. Record them
+// independently of the actual license texts retained in the filesystem.
+const systemSboms = [];
+const sbomRoot = "/var/lib/db/sbom";
+if (existsSync(sbomRoot)) {
+  for (const file of readdirSync(sbomRoot).sort()) {
+    if (file.endsWith(".spdx.json")) systemSboms.push(notice(join(sbomRoot, file)));
+  }
+}
 if (existsSync("/usr/share/doc")) {
   for (const directory of readdirSync("/usr/share/doc")) {
     const path = join("/usr/share/doc", directory, "copyright");
@@ -54,15 +63,16 @@ if (existsSync("/usr/share/doc")) {
 }
 const runtimeNotices = [];
 if (existsSync("/usr/local/LICENSE")) runtimeNotices.push(notice("/usr/local/LICENSE"));
-function browserNotices(directory, depth = 0) {
+function collectNotices(directory, notices, depth = 0) {
   if (depth > 4 || !existsSync(directory)) return;
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name);
-    if (entry.isFile() && noticePattern.test(entry.name)) runtimeNotices.push(notice(path));
-    if (entry.isDirectory()) browserNotices(path, depth + 1);
+    if (entry.isFile() && noticePattern.test(entry.name)) notices.push(notice(path));
+    if (entry.isDirectory()) collectNotices(path, notices, depth + 1);
   }
 }
-browserNotices("/ms-playwright");
+collectNotices("/ms-playwright", runtimeNotices);
+collectNotices("/usr/share/licenses", systemNotices);
 const supplementalNotices = [];
 function supplementalFiles(directory) {
   if (!existsSync(directory)) return;
@@ -89,6 +99,7 @@ process.stdout.write(
         .filter((pkg) => pkg.notices.length === 0)
         .map((pkg) => `${pkg.name}@${pkg.version}`),
       systemNotices,
+      systemSboms,
       runtimeNotices,
       supplementalNotices,
     },

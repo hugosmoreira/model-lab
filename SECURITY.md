@@ -20,6 +20,13 @@ vote-read and diagnostic-redaction repairs. The immutable `0.2.0-rc.1` archive
 does not contain these changes. See the [audit verification](docs/SECURITY_AUDIT_VERIFICATION-2026-09-22.md)
 for remaining findings and evidence gaps. Container publication remains blocked.
 
+The December 2026 dependency and browser updates are **unreleased**. The
+published rc.2 archive predates them. For the updated checkout, install with
+`pnpm install --frozen-lockfile`, then run `pnpm browser:install` before
+processing generated artifacts. Review the [image checks and their limits](docs/CONTAINER_ADVISORY_REVIEW.md)
+before deployment. Every HIGH or CRITICAL image finding blocks the image gate,
+including advisories without a published fix.
+
 ## Generated artifacts
 
 - The web application displays captured PNG evidence. It does not execute

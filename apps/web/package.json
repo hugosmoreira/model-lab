@@ -18,12 +18,12 @@
     "@model-lab/store": "workspace:*",
     "fflate": "^0.8.2",
     "html-to-image": "^1.11.13",
-    "next": "^15.5.25",
-    "playwright": "1.63.0",
+    "next": "^15.5.31",
+    "playwright": "1.66.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "typescript": "^5.9.0",
-    "zod": "^4.1.0"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.1.0",

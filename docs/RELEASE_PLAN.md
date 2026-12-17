@@ -5,17 +5,49 @@ Status: the repository is public and
 is published as a source prerelease. Application, build and secret checks pass
 on its unchanged tagged commit; downloaded assets match their checksums.
 Main/tag rules, release review and private vulnerability reporting are active
-and verified. Native-library advisory and binary-distribution review remain
-open; no container or hosted service has been published.
+and verified. The 2026-12-17 local Linux/amd64 candidate passed the full image
+rehearsal and strict offline advisory scan. R10 still requires clean-commit CI
+and a distribution review. No container or hosted service has been published.
 
 The source prerelease includes the listener repair and
 [verification of the recent eleven-finding audit](SECURITY_AUDIT_VERIFICATION-2026-09-22.md).
 The protected workflow and downloaded-packet verification are complete. The
-rc.1 tag and assets remain unchanged; use rc.2 for the current security repairs.
+rc.1 and rc.2 tags and assets remain unchanged. Both predate the December updates.
 
 Prepared 2026-09-17 from the [project audit](AUDIT-2026-09-17.md).
 This is the execution plan for the [roadmap](ROADMAP.md). Update this document
 as work is verified; keep the audit as a record of the original findings.
+
+## Product audit and hands-on validation — 2026-12-17
+
+Tested the packaged production server on loopback with an isolated SQLite
+volume, forced mocks and the judge disabled. No provider credentials, external
+inference or paid calls were involved. This exercised the updated app and
+browser on a development build before the final inventory and notice edits.
+
+| Flow | Observed result | Next action |
+| --- | --- | --- |
+| Dashboard → New Run → live events | The six-step wizard started `run_9fa41c09` on `raycaster-oneshot` with a $2 ceiling. All three synthetic samples finished. The empty dashboard and missing-provider-list hints still suggested configuring keys. | Show a clear zero-spend demo entry point when mock mode is active. Keep live-provider setup separate. |
+| Results → Create Share Card → Share Studio | Two synthetic outputs passed 5/5 each. The blank control retained its failed canvas gate and 0/5. CSV and JSON each contained three mock-labelled rows. The ZIP opened with 20 entries, including raw outputs, artifacts and screenshots. | Route the disabled Results export control directly to Share Studio or offer the same downloads there. Preserve the synthetic labels. |
+| CLI verified mode with repeats | Both `run_d0ada9b5` and the final image's `run_7c1543a5` announced n=3 for two models on the five-task `structured-json-mini` pack. Each returned success after ten responses. A separate Build Arena control ran three samples per model correctly. | **Before comparing objective results**, reject unsupported repeats explicitly or implement all 30 responses. Check distinct task/repeat identities, admission, cost, persistence and export totals together. |
+
+The [run service](../apps/web/lib/server/run-service.ts) forces one sample
+in verified mode. The [workload check](../runners/build-arena/src/workload.ts)
+and [runner](../runners/build-arena/src/run.ts) both count tasks once. Changing
+only the CLI message would leave the requested runs incomplete.
+
+Reproduce the count mismatch without providers on the tested image.
+
+```sh
+docker run --rm --network none --init --cap-drop ALL --security-opt no-new-privileges \
+  -e MODEL_LAB_MOCK_PROVIDERS=1 -e MODEL_LAB_JUDGE=0 --entrypoint model-lab \
+  model-lab:audit-final run --mode verified --pack structured-json-mini \
+  --models anthropic/claude-sonnet-4-6,openai/gpt-5-mini --samples 3 --budget 2 --mock --store memory
+```
+
+These checks cover workflow behavior and evidence handling. They cannot
+establish live provider compatibility, judge integrity or model quality.
+Keep the local readiness and warm-up work separate from scoring.
 
 ## Release target
 
@@ -299,9 +331,10 @@ HTTP/WebSocket context controls are installed before page creation. Independent
 review reproduced a WebRTC bypass; native UDP restrictions and a deny-only TCP
 proxy now block both STUN and TURN traps. Ten boundary and sixteen browser-check
 regressions pass, including positive controls, a minimum-version gate and working
-canvas rendering. Playwright is pinned at 1.63.0, with separately SHA-pinned patched
-Chrome Headless Shell 153.0.8010.52; installing the default older Playwright browser
-is insufficient. Enforcement depends on Chromium; this is not an OS sandbox guarantee.
+canvas rendering. The December update pins Playwright 1.66.0 and separately
+verifies the Chrome Headless Shell 159.0.8154.107 archive. Use
+`pnpm browser:install`. Enforcement depends on Chromium and cannot guarantee
+OS-level isolation.
 
 - Replace regex-selected policy placement with a trusted document boundary.
   Preserve opaque-origin iframe isolation; review viewer, comparison and
@@ -479,43 +512,26 @@ Milestone gate: R7–R9 pass and the complete mocked user journey is reproducibl
 
 ### R10. Produce a tested distributable
 
-Status: functional distributable verified; binary publication blocked on native
-advisories and distribution review. The Linux image includes all independent review
-fixes and passes an actual offline CLI run, HTTP mock benchmark, origin guards,
-completed-run restart, forced-crash recovery, offline backup/restore and read-only
-mutation checks. Every image layer excludes twelve synthetic secret/state sentinels
-and the unused Sharp native decoder bundle. The full JavaScript dependency audit
-after the Playwright upgrade reports zero findings.
+**Local checks passed on 2026-12-17. Publication remains on hold.** The
+[container review](CONTAINER_ADVISORY_REVIEW.md) records the reproduction,
+image IDs, dependency decisions, database timestamp and raw report hashes.
+With the same Trivy version and database, the original build had 79 HIGH
+and two CRITICAL occurrences. The updated image had zero in both categories.
+The application and build-tool audit also returned zero findings.
 
-The broader image scan found 101 high and 9 critical package-advisory occurrences
-in the original image. Debian 13 updates, runtime installer removal, patched Chrome
-and removal of unused native decoders/Xvfb reduce that surface. These package
-matches require individual review; they are not independent validated attack paths.
-[Native advisory review](CONTAINER_ADVISORY_REVIEW.md) records the distinctions.
-A generated JPEG's metadata can reach Expat. The image now builds the unmodified,
-SHA-verified upstream 2.8.4 release as a same-ABI Debian package; upstream tests,
-normal/adversarial XML controls, all 72 ABI exports, actual browser loading and
-retained source/license/build provenance were verified independently. All-layer
-checks exclude older Expat binaries and the removed Sharp bundle.
+1. Run the normal pull-request workflow on a clean commit. Require successful
+   application, secret, Docker and offline advisory checks. Keep both JSON
+   reports and the release log for the same image ID. Refresh the database
+   for each candidate. Any HIGH or CRITICAL blocks, even without a listed fix.
+2. Review the [current notices](../THIRD_PARTY_NOTICES.md), including Chrome
+   159 terms and covered source, Wolfi package licenses and source delivery,
+   the patched Expat recipe and the four pnpm root-notice gaps. The September
+   Debian and Chrome 153 records cannot clear the new image.
+3. Keep the release workflow manual and require explicit maintainer approval
+   for any publication. Record the exact approved commit, tested digest,
+   evidence and rollback path. The local development build is ineligible.
 
-The current development image is
-`sha256:c6c3b6ef2ef58879b92447e5db0bdf90d32a26dd8d456eb23d8b5b0abf8d21e2`.
-Its full runtime gate passes. The 2026-09-18 advisory database reports 54 HIGH and
-one CRITICAL native-package occurrences (20 unique advisory IDs), with zero matches
-across 51 identified Node packages. Its installed pnpm graph is now 37 packages,
-down from 335, after removing development tools before runtime packaging.
-The Debian feed still matches the local Expat
-build despite its independently verified fixes; those records remain visible.
-Unresolved libxml2/native findings and binary distribution questions keep the strict
-publication gate blocked. No blanket suppression or vulnerability waiver was added.
-
-Retained notices and source provenance are recorded in
-[third-party notices](../THIRD_PARTY_NOTICES.md). Binary distribution questions,
-including the exact Chrome Headless Shell grant and the installed `client-only`
-notice gap, remain explicit. The other gap (`stable-hash`) is now outside the
-image and remains documented for the development checkout.
-The historical libvips source packet is not a runtime release gate
-once absence of that bundle from every layer is verified.
+#### Continuing release criteria
 
 - Build in clean Linux CI from the exact candidate commit with the lockfile.
   Initially certify Linux amd64 images; claim other architectures only after
@@ -751,15 +767,13 @@ it; demonstrate its remediation or a verified mitigation that removes the path.
 | R1–R3: application safety | Verified; native image review tracked under R10 | Guard, browser-boundary, stream and diagnostic regressions; every-layer secret/state exclusions |
 | R4–R6: spending and evidence | Verified for supported local stores | Budget/provider regressions, evidence compatibility, memory/SQLite conformance and concurrent final votes |
 | R7–R9: product and replay | Verified | Full production flow, keyboard navigation, 390/412/1024 px layouts, three PNG export sizes, real error/404 states, replay and frontend tests |
-| R10: distributable | Functional checks pass; native advisory/distribution gates blocked | Production dependency image `c6c3b6e`; 37 installed pnpm packages, all-layer exclusions and full CLI/HTTP/restart/crash/restore checks; raw scan retains 54 HIGH / 1 CRITICAL native matches |
+| R10: distributable | Local checks passed on 2026-12-17. Clean CI and redistribution review pending | 14 synthetic exclusions, CLI/HTTP/restart/crash/restore checks, 105 OS and 51 Node packages scanned, zero HIGH or CRITICAL matches |
 | R11: GitHub release | Public source rc.2 complete; container publication remains under R10 | Protected workflow 35739618140, exact tagged-commit source checks, verified anonymous downloads, active/read-back protections and private reporting |
 | R12: demo / new benchmark claims | Optional / open | Add selected target and relevant runtime/evidence checks |
 
-Next: prototype the scoped LLVM rebuild, retain the live judge-integrity
-evaluation gap (M1), and resolve operator credential ownership (H3). Track
-aggregate disk retention separately from the implemented per-request/per-run
-bounds (L4). Resolve the remaining R10 native advisory
-and binary redistribution blockers before any image promotion. Rerun the
+Retain the live judge-integrity evaluation gap (M1), resolve operator credential
+ownership (H3) and track aggregate disk retention (L4). Complete R10
+distribution review before any image promotion. Rerun the
 complete image gate on the final candidate and preserve its immutable digest.
 The source-only release does not imply container certification.
 Full workspace tests, typecheck, lint, formatting and the production build have
@@ -771,10 +785,10 @@ publication and hosted deployment remain separate maintainer decisions after the
 gates pass. No paid benchmark has been run; existing n=1 evidence stays historical
 and new tests use synthetic outputs.
 
-For R10, build the scoped LLVM 19 variant without libxml2 support in an isolated
-candidate, preserve its required ABI/backends, inspect all consumers and exercise
-actual WebGL plus the full image gate. Retain fresh unsuppressed advisory reports
-and complete binary/source/license obligations before promoting an image.
+For R10, the tested Wolfi image uses LLVM 23 and libxml2 2.15.4. Retire the
+earlier proposed LLVM 19 rebuild. Monitor the local Expat backport and replace
+it when the distribution ships the upstream correction. Continue to test
+actual WebGL and retain fresh unsuppressed reports on each refresh.
 For L4, the new bounds above cover mutation bodies and annotation appends;
 aggregate disk use and retention remain separate operator policy, with no
 automatic evidence deletion. Hosted Supabase verification is still open.

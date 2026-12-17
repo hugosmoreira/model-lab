@@ -68,13 +68,15 @@ test("browser version gate rejects vulnerable and unrecognized runtimes before a
     "151.0.7922.34",
     "153.0.8010.12",
     "153.0.8010.47",
+    "153.0.8010.52",
+    "159.0.8154.106",
     "unknown",
     "153.0.8010",
   ]) {
     assert.equal(supportedBrowserVersion(version), false);
   }
   assert.equal(supportedBrowserVersion(BROWSER_RUNTIME.version), true);
-  assert.equal(supportedBrowserVersion("153.0.8010.53"), true);
+  assert.equal(supportedBrowserVersion("159.0.8154.108"), true);
 });
 
 test("context controls stop HTTP, popup first requests, navigation, sockets and workers independently of CSP", async () => {

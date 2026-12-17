@@ -2,10 +2,8 @@
 #
 # Model Lab — one container: Next.js server + native runner + headless Chromium.
 #
-# Built on the official Node image plus exactly the browser the checks use:
-# The hash-pinned Chrome for Testing headless shell in browser-runtime.json,
-# with its system libraries. (The full Playwright base image ships three
-# browsers and weighs about 4 GB; this one is a fraction of that.)
+# Node and Chromium are pinned separately. Wolfi supplies the glibc runtime,
+# browser libraries and fonts. Keep the APK database and package SBOMs intact.
 #
 #   docker build -t model-lab .
 #   docker run --rm -p 127.0.0.1:3000:3000 -v model-lab-data:/data \
@@ -13,20 +11,36 @@
 #
 # See docs/DEPLOY.md for the two deployment profiles.
 
-# Official Node multi-platform index, resolved from Docker Hub on 2026-09-18.
-# Update the digest deliberately and rerun the Linux image check.
-FROM node:22-trixie-slim@sha256:7b8a0c89c54499bee567618f96578e1a12a800f062fbdbfd1fb6a443fa6f6284 AS expat-build
-# Debian 13 has no Expat 2.8.4 package yet. Build the unmodified, verified
-# upstream release as a real same-ABI Debian package; build tools stay here.
-RUN apt-get update \
-  && apt-get install --yes --no-install-recommends build-essential cmake xz-utils dpkg-dev ca-certificates \
-  && rm -rf /var/lib/apt/lists/*
-WORKDIR /build
-ADD --checksum=sha256:656ae1cc8da3b4ea513bb4e254f33e6243938084c0ec6239da873376b09985a7 https://github.com/libexpat/libexpat/releases/download/R_2_8_4/expat-2.8.4.tar.xz /build/expat-2.8.4.tar.xz
-COPY scripts/container/build-package.sh scripts/container/verify-expat.c ./
-RUN sh build-package.sh
+# Official multi-platform indexes resolved 2026-12-17. Recheck the Linux
+# image, its package inventory and its security advisories on each refresh.
+FROM cgr.dev/chainguard/wolfi-base@sha256:349d1adbd25aa286f696c7b98fecf82e61949dffb6bc10f408958125ef678464 AS wolfi
 
-FROM node:22-trixie-slim@sha256:7b8a0c89c54499bee567618f96578e1a12a800f062fbdbfd1fb6a443fa6f6284 AS base
+# The distro's Expat 2.11.0 still lacks upstream PR 1537. Build the patched
+# source here and run its tests before packaging. Keep compilers out of runtime.
+FROM wolfi AS expat-build
+RUN apk add --no-cache build-base cmake patch xz bash
+WORKDIR /build
+ADD --checksum=sha256:61e7614b602201c28a189dafee78f5bceaee192bbde46a930752ff09cf5542fa https://github.com/libexpat/libexpat/releases/download/R_2_11_0/expat-2.11.0.tar.xz /build/
+ADD --checksum=sha256:55350bc82eeb09b0626bda68f590ebdeafc271b064b947e7cbd40e4924df2351 https://github.com/libexpat/libexpat/commit/ae1ada35c87169f48202ac37b007c27c92cc5a61.patch /build/1537.patch
+COPY scripts/container/ ./
+RUN --network=none sh build-package.sh
+
+# abuild emits a standard APK with origin expat and its shared-library metadata.
+# Only the package and the ephemeral public key cross this stage boundary.
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS expat-package
+RUN apk add --no-cache abuild openssl
+WORKDIR /pack/expat
+COPY scripts/container/APKBUILD ./
+COPY --from=expat-build /package/ /input/
+RUN --network=none --mount=type=tmpfs,target=/tmp \
+    export PACKAGER_PRIVKEY=/tmp/model-lab.rsa REPODEST=/tmp/packages \
+  && openssl genrsa -out "$PACKAGER_PRIVKEY" 3072 \
+  && openssl rsa -in "$PACKAGER_PRIVKEY" -pubout -out "$PACKAGER_PRIVKEY.pub" \
+  && abuild -F rootpkg \
+  && mkdir /out \
+  && cp /tmp/packages/pack/x86_64/libexpat1-*.apk "$PACKAGER_PRIVKEY.pub" /out/
+
+FROM node:22-trixie-slim@sha256:8aab0e10f343ab58893adc2250a47ec2bd1d3bf0d255e2d971a3045abbaea4e1 AS base
 ENV CI=true \
     NEXT_TELEMETRY_DISABLED=1 \
     PNPM_HOME=/pnpm \
@@ -59,8 +73,12 @@ RUN rm -rf node_modules apps/web/node_modules packages/schemas/node_modules \
 # decoders before COPY so their binaries never enter any runtime image layer.
 RUN node scripts/remove_unused_image_optimizer.mjs
 
+# Download only the hash-checked headless shell. The final image needs no
+# package managers for Node, Playwright installers, or display server.
+RUN pnpm browser:install
+
 # ---------------------------------------------------------------------------
-FROM base AS runtime
+FROM wolfi AS runtime
 ARG MODEL_LAB_SOURCE_REVISION=
 ARG MODEL_LAB_SOURCE_DIRTY=1
 ARG MODEL_LAB_SOURCE_URL=https://github.com/hugosmoreira/model-lab
@@ -68,6 +86,8 @@ LABEL org.opencontainers.image.source=$MODEL_LAB_SOURCE_URL \
     org.opencontainers.image.revision=$MODEL_LAB_SOURCE_REVISION \
     org.opencontainers.image.licenses=MIT
 ENV NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     PORT=3000 \
     HOSTNAME=0.0.0.0 \
     MODEL_LAB_DATA_DIR=/data \
@@ -75,33 +95,27 @@ ENV NODE_ENV=production \
     MODEL_LAB_SQLITE_PATH=/data/model-lab.db \
     MODEL_LAB_SOURCE_REVISION=$MODEL_LAB_SOURCE_REVISION \
     MODEL_LAB_SOURCE_DIRTY=$MODEL_LAB_SOURCE_DIRTY
+# Install the local APK offline with its own key directory. Subsequent online
+# operations trust only the distribution keys. Explicitly select the maintained
+# libxml2.so.16 provider instead of the older compatibility package.
+RUN --network=none --mount=from=expat-package,source=/out,target=/expat \
+  apk --no-network --keys-dir /expat add /expat/libexpat1-2.11.0_p1-r0.apk
+RUN apk --no-cache upgrade \
+  && apk add --no-cache libstdc++ ca-certificates-bundle libnss libatk-bridge-2.0 \
+    libx11-6 libxi6 libxrender1 libxcomposite libxdamage libxfixes libxrandr \
+    libxkbcommon libdrm-libs mesa-gbm 'libxml2-16>=2.15.4' alsa-lib pango cairo libudev \
+    fontconfig font-liberation font-noto-emoji font-wqy-zenhei font-noto-arabic \
+    font-noto-thai font-noto-devanagari font-noto-hebrew \
+  && addgroup -g 1000 node && adduser -D -u 1000 -G node node \
+  && rmdir /usr/man \
+  && find /usr -xdev -type f \( -perm -4000 -o -perm -2000 \) -exec chmod a-s {} +
+RUN --network=none --mount=from=expat-build,source=/out,target=/verify \
+  sha256sum -c /verify/library.sha256 && timeout 10 /verify/verify-expat
+
+COPY --from=base /usr/local/bin/node /usr/local/bin/node
+COPY --from=base /usr/local/LICENSE /usr/local/LICENSE
+COPY --from=build /ms-playwright/ /ms-playwright/
 COPY --from=build /app /app
-# Install the browser using the exact build-time package manager, then remove
-# installer tooling from the runtime. The direct CLI below needs only Node.
-COPY --from=build /opt/corepack /opt/corepack
-# Install the supported system libraries and the separately security-pinned
-# browser. Playwright's bundled browser can lag published security patches.
-# Install the patched parser in this same layer: no vulnerable Expat binary is
-# retained in a lower runtime layer. Keep the required GBM/Mesa dependency chain.
-RUN --mount=from=expat-build,source=/out,target=/expat-package \
-  pnpm --filter @model-lab/build-arena-runner exec playwright install-deps chromium \
-  && pnpm browser:install \
-  && apt-get update \
-  && DEBIAN_FRONTEND=noninteractive apt-get upgrade --yes \
-  && dpkg -i /expat-package/libexpat1_2.8.4-0modellab1_amd64.deb \
-  && ldconfig \
-  && timeout 10 /expat-package/verify-expat \
-  && apt-get purge --yes xvfb xserver-common \
-  && apt-get autoremove --purge --yes \
-  && find /usr -xdev -type f \( -perm -4000 -o -perm -2000 \) -exec chmod a-s {} + \
-  && rm -rf /var/lib/apt/lists/* /root/.cache \
-    /opt/corepack /opt/yarn-* /usr/local/lib/node_modules/npm \
-    /usr/local/lib/node_modules/corepack \
-  && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
-    /usr/local/bin/pnpm /usr/local/bin/pnpx /usr/local/bin/yarn /usr/local/bin/yarnpkg
-# Debian slim's dpkg filters omit non-copyright documentation. Explicitly retain
-# the verified local package's source provenance, recipe and changelog as well.
-COPY --from=expat-build /package/usr/share/doc/libexpat1/ /usr/share/doc/libexpat1/
 COPY --chmod=0555 scripts/model-lab-container /usr/local/bin/model-lab
 RUN mkdir -p /data /app/apps/web/.next/cache \
   && chown node:node /data /app/apps/web/.next/cache

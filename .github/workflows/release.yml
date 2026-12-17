@@ -85,7 +85,7 @@ jobs:
       - name: Build and test the exact image that will be pushed
         run: python3 scripts/docker_release_check.py --image model-lab:release
       - name: Scan the exact tested image before registry login
-        run: python3 scripts/image_vulnerability_scan.py --image model-lab:release
+        run: python3 scripts/image_vulnerability_scan.py --image model-lab:release --release-report artifacts-data/release-check.json
       - name: Select registry references
         id: image
         env:

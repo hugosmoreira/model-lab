@@ -4,7 +4,32 @@ Model Lab's own source is covered by [LICENSE](LICENSE), copyright 2026 Hugo
 Moreira. Dependencies and bundled programs retain their own licenses. The OCI
 image's `MIT` label describes Model Lab; it does not relicense the image's contents.
 
-This document records the active filesystem of the Linux/amd64 candidate inspected
+## Unreleased Linux/amd64 image reviewed on 2026-12-17
+
+**Distribution review is open.** Use the `packagedLicenseInventory` and
+`expatNotices` fields from the exact image's release report. The
+[advisory review](docs/CONTAINER_ADVISORY_REVIEW.md) records the tested build.
+
+- Node 22.24.0 retains its bundled terms in `/usr/local/LICENSE`. Playwright
+  1.66.0 launches Chrome Headless Shell 159.0.8154.107. Its
+  `/ms-playwright/159.0.8154.107/linux-x64/chrome-headless-shell-linux64/LICENSE.headless_shell`
+  has SHA-256 `fe9fd59e07a27efa69c816d4726b68564df93cd4b666eb81ac75df9dd61e2f92`.
+  Confirm redistribution terms and assemble covered source for this exact build.
+  The September Chrome 153 source records apply only to that older build.
+- The runtime retains the Wolfi package database and 104 SPDX files in
+  `/var/lib/db/sbom/`. Collect and verify matching license texts and any
+  required sources and relinking materials before distribution.
+- The locally built `libexpat1-2.11.0_p1-r0` retains the MIT notice, changelog,
+  build script, APKBUILD, [upstream patch](https://github.com/libexpat/libexpat/pull/1537)
+  and source hashes in `/usr/share/doc/libexpat1/`.
+- Of 37 installed pnpm packages, four have no file matching the root notice
+  rule below. Check the applicable notices for `@esbuild/linux-x64@0.28.2`,
+  `@next/env@15.5.31`, `@next/swc-linux-x64-gnu@15.5.31` and `client-only@0.0.1`.
+  A missing filename match alone does not establish missing terms.
+
+## Historical Debian inventory and release checklist
+
+The following sections record the active filesystem of the Linux/amd64 candidate inspected
 on 2026-09-18, image
 `sha256:c6c3b6ef2ef58879b92447e5db0bdf90d32a26dd8d456eb23d8b5b0abf8d21e2`.
 It uses Node 22.23.2, Playwright 1.63.0 and the official CfT headless-shell

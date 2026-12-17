@@ -1,5 +1,189 @@
 # Container advisory review
 
+## Local remediation verified on 2026-12-17 UTC
+
+**The local image passed. Publication is on hold.** These results cover
+Linux/amd64 at `4533063d62ec6d4167083716690f27d28db1b71a` and the uncommitted
+repair. They do not change the published source tags or the status of the
+[October Actions job](https://github.com/hugosmoreira/model-lab/actions/runs/38497499122/job/115637388691).
+The hosted job finished its Docker rehearsal, scanned 172 Debian packages,
+wrote a summary and exited 1 on October 14. Its detailed artifact was no
+longer available. All counts below come from new builds and fresh scans.
+
+### Reproduction and decision
+
+The original image passed the functional checks and failed the advisory
+gate. Both the original Trivy 0.74.0 and the updated 0.77.0 returned the same
+counts on that image. Both used the public database updated at
+`2026-12-17T13:12:33.173774472Z`, downloaded at `2026-12-17T16:44:30.482935318Z`.
+The updated scanner also checked the replacement image with that database.
+
+| Image and analyzer | Packages | Critical | High | Medium | Low | Unknown |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original Debian 13.8 | 172 | 1 | 78 | 191 | 124 | 34 |
+| Original Node packages | 51 | 1 | 1 | 6 | 0 | 0 |
+| Updated Wolfi | 105 | 0 | 0 | 0 | 0 | 0 |
+| Updated Node packages | 51 | 0 | 0 | 0 | 0 | 0 |
+
+The original **81 blocking occurrences represent 41 advisory IDs**. Repeated
+Debian binary packages account for many matches. Seven occurrences had a
+listed update and 74 (34 IDs) lacked a fixed version in the Debian report.
+The final image has **zero blockers with a listed fix and zero without**.
+A vendor's empty fixed-version field says nothing conclusive about fixes
+available in another distribution or upstream.
+
+| Local evidence | SHA-256 |
+| --- | --- |
+| Original Docker image ID | `86ddc077b0ea4686b7a22f3500dae20c6a8c6027439d7594711cd6cd639375d7` |
+| Original raw JSON, Trivy 0.74.0 | `f3953eb2b292affcd2eb48e2cf9d324b9374114695a962e4803ca40c3aaba87d` |
+| Same original image, raw JSON, Trivy 0.77.0 | `6340201f43352d76006af2d57da6e51599127632e32497e2dcced2a8217eba40` |
+| Updated Docker image ID | `0f180c94cca8bfef700f46b30e0e5c7bbb635684ea4edbbe4c0ca45735aa8874` |
+| Updated raw JSON, Trivy 0.77.0 | `9e423bc88a83289daf9c1ff7346314e83670f44aab06143d2271828ab5bd8edf` |
+| Updated pnpm lockfile | `8f0b637ceebcc0a4c35538a6c1e000d0ae745e8fcc01043adc3dd6ddcee5b661` |
+
+These Docker IDs identify local images. A future registry digest must be
+recorded separately. The lockfile freezes JavaScript resolution. Signed APK
+repository updates can change a rebuild even with the base digest pinned.
+
+### What changed and why
+
+**Seven occurrences with a listed fix.** The old build log showed
+`dpkg` downgrading Debian's `libexpat1` from `2.9.0-1~deb13u1` to the project's
+`2.8.4-0modellab1`. This put five [Expat advisories](https://security-tracker.debian.org/tracker/source-package/expat)
+back in range (CVE-2026-66046, 76956, 76957, 77214 and 93990). The replacement
+uses a later tested parser as detailed below. Next.js 15.5.25 accounted for
+the other two, [GHSA-2464-fhr4-w9xw](https://github.com/advisories/GHSA-2464-fhr4-w9xw)
+and [CVE-2026-94482](https://github.com/advisories/GHSA-p3m5-59mp-jv5r).
+Both list 15.5.28 on the 15.x line. Updating to 15.5.31 also covers later
+15.5.x fixes. The unused image optimizer still returns HTTP 404 and Sharp
+remains absent from all image layers.
+
+**74 occurrences without a listed Debian fix.** The build now takes the Node
+executable and its license from the pinned [Node 22.24.0](https://nodejs.org/en/blog/release/v22.24.0)
+Trixie builder. A digest-pinned Wolfi glibc runtime supplies the browser
+libraries and fonts. This preserves the APK database, including the locally
+built parser, and the distribution's SPDX inventories. The table accounts
+for all 34 IDs. Numbers without a year below use the CVE-2026 prefix.
+
+| Original component and IDs | Evidence in the replacement |
+| --- | --- |
+| Expat 113351, 115506, 117610, 118370, 137992 | [2.11.0](https://github.com/libexpat/libexpat/releases/tag/R_2_11_0) includes the earlier corrections. The remaining issue requires the upstream patch described below. |
+| libxml2 6653, 74860, 86138, 86140, 86142, 86143, 86144 | LLVM 23.1.8 uses the maintained `libxml2-16` 2.15.4-r6. Checked the [critical issue](https://security-tracker.debian.org/tracker/CVE-2026-6653) and [2.15.4 security changes](https://raw.githubusercontent.com/GNOME/libxml2/v2.15.4/NEWS). The older libxml2.so.2 ABI is excluded in every layer. |
+| util-linux 76642, 78408, 78409, 78410 | libmount and libblkid 2.42.4-r4 follow the [2.42.3 corrections](https://raw.githubusercontent.com/util-linux/util-linux/v2.42.4/Documentation/releases/v2.42.3-ReleaseNotes). The original report repeated these four IDs across nine packages. |
+| X11 88806, Xi 109089 and 109090, Xrender 88807 | [X11 1.8.14](https://security-tracker.debian.org/tracker/CVE-2026-88806), [Xi 1.8.4](https://security-tracker.debian.org/tracker/CVE-2026-109089) ([second fix](https://security-tracker.debian.org/tracker/CVE-2026-109090)) and [Xrender 0.9.13](https://security-tracker.debian.org/tracker/CVE-2026-88807) are installed. |
+| SQLite 119373, 119374, 119379, 119586 | The system library is 3.55.0. Node separately reports 3.54.1. Both are past the [pre-3.54.0](https://security-tracker.debian.org/tracker/CVE-2026-119373) library issues. The affected [SQLite CLI](https://nvd.nist.gov/vuln/detail/cve-2026-119586) is absent. |
+| systemd 16742 | The image has 262.2-r3 libraries and no [systemd-homed service](https://security-tracker.debian.org/tracker/CVE-2026-16742). |
+| CUPS 34980, 34990, 55453, Kerberos 137717, ACL 54369, fontenc 109908, dpkg 91094, Perl 9538 and ncurses CVE-2025-69720 | The affected distribution packages are absent from the final inventory. This is a reduction in installed components. No claim is made about when those Debian lines will receive updates. |
+
+**Upstream follow-up.** [CVE-2026-137992](https://security-tracker.debian.org/tracker/CVE-2026-137992)
+affects Expat through 2.11.0. The fix was [merged upstream](https://github.com/libexpat/libexpat/pull/1537)
+but was missing from that release. The build applies commit
+`ae1ada35c87169f48202ac37b007c27c92cc5a61` with zero patch fuzz, verifies
+the archive, patch and resulting source hashes, runs CTest and checks ELF
+dependencies and the SONAME. A separate build stage packages the glibc
+library as `libexpat1-2.11.0_p1-r0`. Its temporary signing key is scoped
+to the offline install. The final loader resolves `libexpat.so.1` to
+`/usr/lib/libexpat.so.1.14.0`, SHA-256
+`aa96f50d81b80d9615c0325376d819eb783d55b70ac190c4a08f317545508238`.
+Normal and malformed XML controls and the 5,000–40,000 attribute regression
+ran successfully. Those controls check compatibility and bounded execution.
+The source comparison establishes inclusion of the newer patch. Replace the
+local package with a verified distribution release containing that fix when
+available. Keep the parser and WebGL checks on that change.
+
+### Application and toolchain
+
+The all-workspace pnpm audit fell from 2 critical, 4 high and 9 moderate
+findings to zero, including development dependencies. The resulting report
+contains no muted advisories. The old [withdrawn braces exception](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm)
+was removed. The lockfile also updates [Zod](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)
+4.4.3 → 4.6.7, typescript-eslint 8.70 → 8.76, minimatch 10.2.6 → 11.0.13,
+cross-spawn 7.0.6 → 7.1.2 and semver 6.3.1 / 7.8.5 → 6.3.2 / 7.8.6.
+pnpm moves from 10.34.5 to 10.34.10.
+
+Playwright moves from 1.63.0 to 1.66.0. The separately installed
+[Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/)
+headless shell moves from 153.0.8010.52 to 159.0.8154.107. The Linux and
+Windows x64 downloads are independently SHA-256 pinned in
+[`browser-runtime.json`](../runners/build-arena/browser-runtime.json).
+The installer verifies the archives and the runner enforces the new minimum.
+The image rehearsal checks the exact launched version.
+
+Plan the remaining upgrades separately. The December inventory listed Next
+16, ESLint 10 and TypeScript 7 as major migrations. It also listed React
+19.3.1, Supabase JS 2.120.1, tsx 4.23.16 and fflate 0.8.4. Retest rendering,
+store behavior, CLI startup and bundle compatibility as each changes. Refresh
+the digest-pinned Actions that emitted the Node 20 runtime warning in the
+October job in a separate reviewed change.
+
+### Repeat the image gate
+
+Run the following from a clean checkout with Docker and Python 3.10+.
+Both commands must succeed. The second uses the same image that passed the
+first. Use a separate tag and paths when comparing a baseline. The original
+revision's scanner predates the `--release-report` option.
+
+```sh
+python3 scripts/docker_release_check.py --image model-lab:audit-final \
+  --report artifacts-data/final-release.json
+python3 scripts/image_vulnerability_scan.py --image model-lab:audit-final \
+  --release-report artifacts-data/final-release.json \
+  --report artifacts-data/final-trivy.json
+```
+
+The scan writes raw JSON and `final-trivy-summary.json`. Only the public
+advisory cache is mounted in the online database step. The scanner inspects
+an archive saved by ID with networking and telemetry disabled and without
+a Docker socket. It verifies the ordered filesystem layer hashes, requires OS
+and Node inventories, and rejects a database over 48 hours old or more than
+15 minutes ahead. CI and the manual release job bind the image to a passed
+release report. Every HIGH and CRITICAL fails, including an unfixed match.
+There are no new ignore rules, VEX exclusions or severity changes.
+
+[Trivy OS coverage](https://trivy.dev/docs/latest/guide/coverage/os/) depends
+on distribution-specific data. A Wolfi result cannot by itself establish
+that each Debian advisory was fixed. The table above, the inventory and
+the runtime checks supplement it. Package scanning can miss locally built
+or embedded code, including the browser, Node and its bundled components.
+Refresh those independently. A clean report is specific to these bytes and
+this database.
+
+### Regression and release status
+
+- The isolated Windows checkout passed the frozen install, typecheck, lint,
+  formatting, workspace tests (151 TAP tests), CLI fail-under check, pnpm
+  audit and production build. Store conformance ran 46 assertions each on
+  memory, fresh SQLite and reopened SQLite, plus concurrency tests. The
+  16 browser taxonomy checks and mock self-test passed.
+- Linux typecheck and all 151 TAP tests also passed in a separate test stage
+  based on the final image, with development dependencies added for testing.
+  With networking disabled the ordinary browser could not reach the WebRTC
+  test's local UDP listener. On a Docker bridge all ten unchanged boundary
+  tests passed, including positive UDP and TCP controls and the hardened
+  browser checks. The image scan stayed offline.
+- PostgreSQL migration, rollback and concurrent admission passed locally.
+  Five layer tests and 17 Python unit tests passed, including seven scan
+  regressions covering missing inventories, mismatched layers, stale data,
+  incomplete release reports and fixed and unfixed blocking findings.
+- The offline redacted secret scan of the source and 73 local commits had
+  zero unresolved findings. The same previously reviewed public Chromium
+  source revision appeared once in the tree and once in history.
+- The Linux image ran as UID/GID 1000. All 20 distinct layer blobs passed
+  the 14 synthetic path checks and dependency exclusions. The image has 21
+  ordered layer entries because two reference the same empty tar blob.
+  Offline CLI, Chromium and WebGL pixels, subsequent 2D rendering, HTTP guards, SQLite
+  restart, a forced interruption recorded as partial, offline restore with
+  matching evidence hashes and read-only mutation rejection all passed.
+- The [release plan](RELEASE_PLAN.md) records the interactive synthetic run,
+  verified exports and objective-repeat defect. The [current notice inventory](../THIRD_PARTY_NOTICES.md)
+  lists outstanding source and redistribution work. Rerun clean-commit CI
+  and complete that review before asking for publication approval.
+
+## Historical reviews from September 2026
+
+The images, counts and proposed follow-ups below describe earlier builds.
+Use the December section above for the current local result.
+
 Review date: 2026-09-18 UTC. This document records a bounded, source-backed review
 of the 20 unique OS CVEs represented by 56 HIGH and one CRITICAL occurrences in
 the supplied remediation scan. Repeated occurrences across Debian binary

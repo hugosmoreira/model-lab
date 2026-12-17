@@ -1,54 +1,46 @@
 #!/bin/sh
+# Compile on the same glibc distribution as Chromium. Only abuild packaging
+# runs in the separate Alpine stage. No musl-linked program enters the image.
 set -eu
-version=2.8.4
-archive=expat-${version}.tar.xz
-source_url=https://github.com/libexpat/libexpat/releases/download/R_2_8_4/${archive}
-source_sha256=656ae1cc8da3b4ea513bb4e254f33e6243938084c0ec6239da873376b09985a7
-printf '%s  %s\n' "$source_sha256" "$archive" | sha256sum -c -
+archive=expat-2.11.0.tar.xz
+archive_sha=61e7614b602201c28a189dafee78f5bceaee192bbde46a930752ff09cf5542fa
+patch_sha=55350bc82eeb09b0626bda68f590ebdeafc271b064b947e7cbd40e4924df2351
+patched_sha=76b460e7dddb0925f6e394e1488b3a69410a3c598d060f6b57be0acc641736eb
+printf '%s  %s\n' "$archive_sha" "$archive" "$patch_sha" 1537.patch | sha256sum -c -
 tar -xJf "$archive"
-arch=$(dpkg-architecture -qDEB_HOST_ARCH)
-multiarch=$(dpkg-architecture -qDEB_HOST_MULTIARCH)
-export DEB_BUILD_MAINT_OPTIONS=hardening=+all
-export CFLAGS="$(dpkg-buildflags --get CFLAGS) $(dpkg-buildflags --get CPPFLAGS)"
-export LDFLAGS="$(dpkg-buildflags --get LDFLAGS)"
-cmake -S expat-${version} -B compiled \
+patch -d expat-2.11.0 -p2 --fuzz=0 < 1537.patch
+printf '%s  %s\n' "$patched_sha" expat-2.11.0/lib/xmlparse.c | sha256sum -c -
+
+export CFLAGS="-O2 -D_FORTIFY_SOURCE=3 -fstack-protector-strong -fstack-clash-protection -fcf-protection"
+export LDFLAGS="-Wl,-z,relro,-z,now,-z,noexecstack"
+cmake -S expat-2.11.0 -B compiled \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
-  -DCMAKE_INSTALL_LIBDIR=lib/${multiarch} \
-  -DEXPAT_SHARED_LIBS=ON -DEXPAT_BUILD_TESTS=ON \
-  -DEXPAT_BUILD_TOOLS=ON -DEXPAT_BUILD_EXAMPLES=OFF \
-  -DEXPAT_BUILD_DOCS=OFF -DEXPAT_BUILD_FUZZERS=OFF
+  -DEXPAT_SHARED_LIBS=ON -DEXPAT_BUILD_TESTS=ON -DEXPAT_BUILD_TOOLS=ON \
+  -DEXPAT_BUILD_EXAMPLES=OFF -DEXPAT_BUILD_DOCS=OFF -DEXPAT_BUILD_FUZZERS=OFF
 cmake --build compiled --parallel 2
-ctest --test-dir compiled --output-on-failure
-mkdir -p /out /package/DEBIAN /package/usr/lib/${multiarch} /package/usr/share/doc/libexpat1
-cp -a compiled/libexpat.so.1* /package/usr/lib/${multiarch}/
-strip --strip-unneeded /package/usr/lib/${multiarch}/libexpat.so.1.12.4
-cp expat-${version}/COPYING /package/usr/share/doc/libexpat1/copyright
-cp expat-${version}/Changes /package/usr/share/doc/libexpat1/changelog
-cp build-package.sh /package/usr/share/doc/libexpat1/build-recipe.sh
-printf 'Upstream: %s\nSource-SHA256: %s\nUpstream source is unmodified. Built on Debian 13 using upstream CMake and Debian hardening flags.\n' "$source_url" "$source_sha256" > /package/usr/share/doc/libexpat1/source-provenance.txt
-# Let dpkg-shlibdeps derive minimum runtime dependencies from the produced ELF.
-mkdir -p debian
-printf 'Source: expat\nSection: libs\nPriority: optional\nMaintainer: Model Lab local build <noreply@example.invalid>\n\nPackage: libexpat1\nArchitecture: any\nDescription: local upstream Expat runtime build\n' > debian/control
-depends=$(dpkg-shlibdeps -O /package/usr/lib/${multiarch}/libexpat.so.1.12.4 | sed 's/^shlibs:Depends=//')
-cat > /package/DEBIAN/control <<EOF
-Package: libexpat1
-Source: expat
-Version: ${version}-0modellab1
-Section: libs
-Priority: optional
-Architecture: ${arch}
-Multi-Arch: same
-Maintainer: Model Lab local build <noreply@example.invalid>
-Depends: ${depends}
-Homepage: https://libexpat.github.io/
-Description: Expat XML parser runtime, unmodified upstream local security build
- Source and SHA-256 are retained with the build recipe and MIT license.
+ctest --test-dir compiled --no-tests=error --output-on-failure
+
+doc=/package/usr/share/doc/libexpat1
+lib=/package/usr/lib/libexpat.so.1.14.0
+mkdir -p "$doc" /package/usr/lib /out
+cp -a compiled/libexpat.so.1* /package/usr/lib/
+strip --strip-unneeded "$lib"
+cp expat-2.11.0/COPYING "$doc/copyright"
+cp expat-2.11.0/Changes "$doc/changelog"
+cp build-package.sh APKBUILD 1537.patch "$doc/"
+cat > "$doc/source-provenance.txt" <<EOF
+https://github.com/libexpat/libexpat/releases/download/R_2_11_0/$archive
+Source SHA-256 $archive_sha
+Model Lab backport of CVE-2026-137992 from upstream PR 1537
+https://github.com/libexpat/libexpat/commit/ae1ada35c87169f48202ac37b007c27c92cc5a61.patch
+Patch SHA-256 $patch_sha
+Patched lib/xmlparse.c SHA-256 $patched_sha
 EOF
-printf 'activate-noawait ldconfig\n' > /package/DEBIAN/triggers
-printf 'libexpat 1 libexpat1 (>= 2.8.4)\n' > /package/DEBIAN/shlibs
-find /package/usr -type f -exec chmod 0644 {} +
-chmod 0755 /package/usr/lib/${multiarch}/libexpat.so.1.12.4
-dpkg-deb --root-owner-group --build /package /out/libexpat1_${version}-0modellab1_${arch}.deb
-cc verify-expat.c -Iexpat-${version}/lib -Lcompiled -lexpat -ldl -o /out/verify-expat
-readelf -d /package/usr/lib/${multiarch}/libexpat.so.1.12.4
-sha256sum /out/*.deb /package/usr/lib/${multiarch}/libexpat.so.1.12.4
+chmod 0644 "$doc"/*
+chmod 0755 "$lib"
+cc $CFLAGS $LDFLAGS verify-expat.c -Iexpat-2.11.0/lib -Lcompiled -lexpat -ldl -o /out/verify-expat
+readelf -d "$lib" > dynamic.txt
+cat dynamic.txt
+test "$(awk '/\(NEEDED\)/ {print $NF}' dynamic.txt)" = '[libc.so.6]'
+test "$(awk '/\(SONAME\)/ {print $NF}' dynamic.txt)" = '[libexpat.so.1]'
+sha256sum "$lib" | sed 's|/package/usr/|/usr/|' > /out/library.sha256

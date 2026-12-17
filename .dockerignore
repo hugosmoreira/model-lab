@@ -14,6 +14,9 @@ artifacts-data
 **/*.sqlite3-*
 node_modules
 **/node_modules
+**/.pnpm-store
+supabase/.temp
+**/__pycache__
 **/.next
 **/dist
 **/*.tsbuildinfo
@@ -34,3 +37,4 @@ CITATION.cff
 CODE_OF_CONDUCT.md
 CONTRIBUTING.md
 SECURITY.md
+SECURITY_AUDIT.md

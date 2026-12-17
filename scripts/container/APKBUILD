@@ -1,0 +1,23 @@
+# Packaging only. The Wolfi stage has compiled and tested these glibc files.
+pkgname=expat
+pkgver=2.11.0_p1
+pkgrel=0
+pkgdesc="Expat XML parser (Model Lab backport of upstream PR 1537)"
+url="https://libexpat.github.io/"
+arch=x86_64
+license=MIT
+# The musl packaging host cannot resolve glibc. Verify both ELF fields on
+# Wolfi (build-package.sh) and declare that exact ABI here. Keep its hash.
+options="!strip !tracedeps"
+subpackages="libexpat1:libs"
+
+package() {
+  mkdir -p "$pkgdir"
+}
+
+libs() {
+  depends="so:libc.so.6"
+  provides="so:libexpat.so.1=1"
+  mkdir -p "$subpkgdir"
+  cp -a /input/usr "$subpkgdir/"
+}
